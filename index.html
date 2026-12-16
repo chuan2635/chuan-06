@@ -773,11 +773,7 @@ input,select,textarea{font-family:inherit;}
 .tl-row:last-child{border-bottom:none;}
 .tl-time{width:44px;flex-shrink:0;font-family:'DM Mono',monospace;font-size:.68rem;color:var(--t3);padding-top:.15rem;}
 .tl-bar{width:4px;align-self:stretch;border-radius:2px;flex-shrink:0;}
-.wp-grid{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);gap:1.4rem;align-items:start;}
-.wp-lab{font-family:'DM Mono',monospace;font-size:.62rem;color:var(--t3);margin:.8rem 0 .3rem;}
-.wp-lab:first-child{margin-top:0;}
-.wp-note{font-size:.7rem;color:var(--t3);margin-top:.7rem;line-height:1.5;}
-@media(max-width:760px){.today-grid{grid-template-columns:1fr;}.qx-grid{grid-template-columns:1fr 1fr;}.wp-grid{grid-template-columns:1fr;}.wp-prev{max-width:240px;}.wk-chip{display:none;}.wk-day{min-height:64px;}}
+@media(max-width:760px){.today-grid{grid-template-columns:1fr;}.qx-grid{grid-template-columns:1fr 1fr;}.wk-chip{display:none;}.wk-day{min-height:64px;}}
 .dash-greeting{font-family:'DM Serif Display',serif;font-size:2.6rem;line-height:1.05;color:var(--t1);}
 .dash-date{font-family:'DM Mono',monospace;font-size:.7rem;color:var(--t3);margin-top:.3rem;}
 .dash-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem;margin:1.5rem 0 1.8rem;}
@@ -3189,7 +3185,7 @@ function CalculatorView(){
 
 
 /* ═══════════════════════════════════
-   今日 — 四象限矩陣 / 時間軸 / 鎖定畫面桌布匯出
+   今日 — 四象限矩陣 / 時間軸
    待辦 quad 欄位：ue 重要且緊急、i 重要、u 緊急、l 以後再說；空值＝依優先級與截止日自動判定
    ═══════════════════════════════════ */
 const QUADS=[
@@ -3254,126 +3250,6 @@ function useQuadDrag(onDrop){
   return {drag,bind,suppressed:()=>st.current.suppress};
 }
 
-/* ── 桌布繪製（Canvas）── */
-const WP_FONT='"Plus Jakarta Sans","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
-const WP_BG={night:["#0b1530","#1c2f5e","#0d1a33"],dusk:["#2a1f3d","#7a4a5c","#1d1830"],forest:["#10261f","#2c5a45","#0c1a16"],graphite:["#16171a","#2a2c31","#101113"]};
-const WP_SIZES=[["1179×2556（iPhone 14/15/16）",1179,2556],["1290×2796（Pro Max）",1290,2796],["1170×2532（iPhone 12/13）",1170,2532]];
-function wpRR(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
-function wpFit(c,txt,maxW){if(c.measureText(txt).width<=maxW)return txt;let s=txt;while(s.length>1&&c.measureText(s+"…").width>maxW)s=s.slice(0,-1);return s+"…";}
-function drawWallpaper(cv,W,H,m,o){
-  cv.width=W;cv.height=H;
-  const c=cv.getContext("2d"),s=W/1179,F=(w,px)=>`${w} ${px*s}px ${WP_FONT}`;
-  if(o.photo){const im=o.photo,r=Math.max(W/im.width,H/im.height),w=im.width*r,h=im.height*r;c.drawImage(im,(W-w)/2,(H-h)/2,w,h);c.fillStyle="rgba(0,0,0,.28)";c.fillRect(0,0,W,H);}
-  else{const cols=WP_BG[o.bg]||WP_BG.night,g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,cols[0]);g.addColorStop(.5,cols[1]);g.addColorStop(1,cols[2]);c.fillStyle=g;c.fillRect(0,0,W,H);}
-  const mx=64*s,cw=W-2*mx,card="rgba(18,20,26,.74)",dim="rgba(255,255,255,.55)";
-  let y=H*0.31;
-  /* 週曆 */
-  const wh=290*s;
-  c.fillStyle=card;wpRR(c,mx,y,cw,wh,40*s);c.fill();
-  const colw=(cw-56*s)/7;
-  m.week.forEach((d,i)=>{
-    const cx=mx+28*s+colw*i+colw/2;
-    c.textAlign="center";c.textBaseline="middle";
-    c.font=F(600,26);c.fillStyle=dim;c.fillText(d.dow,cx,y+48*s);
-    if(d.today){c.fillStyle="#fff";c.beginPath();c.arc(cx,y+108*s,36*s,0,Math.PI*2);c.fill();}
-    c.font=F(700,44);c.fillStyle=d.today?"#111":"#fff";c.fillText(String(d.n),cx,y+108*s);
-    d.chips.slice(0,2).forEach((ch,j)=>{
-      const cy=y+168*s+j*44*s,w=colw-10*s;
-      c.globalAlpha=.3;c.fillStyle=ch.c;wpRR(c,cx-w/2,cy,w,36*s,8*s);c.fill();c.globalAlpha=1;
-      c.fillStyle=ch.c;c.fillRect(cx-w/2,cy+6*s,5*s,24*s);
-      c.font=F(500,20);c.fillStyle="rgba(255,255,255,.9)";c.textAlign="left";c.fillText(wpFit(c,ch.t,w-20*s),cx-w/2+14*s,cy+19*s);c.textAlign="center";
-    });
-    if(d.chips.length>2){c.font=F(500,20);c.fillStyle=dim;c.fillText("+"+(d.chips.length-2),cx,y+262*s);}
-  });
-  y+=wh+26*s;
-  c.textAlign="left";
-  if(o.layout==="timeline"){
-    const rows=m.timeline.slice(0,9),h=(130+Math.max(rows.length,1)*100+40)*s;
-    c.fillStyle=card;wpRR(c,mx,y,cw,h,40*s);c.fill();
-    c.font=F(700,38);c.fillStyle="#fff";c.textBaseline="middle";c.fillText(m.dateLabel,mx+44*s,y+66*s);
-    c.font=F(700,28);c.fillStyle="#111";const bw=64*s;
-    c.fillStyle="#fff";wpRR(c,mx+cw-44*s-bw,y+40*s,bw,52*s,26*s);c.fill();
-    c.fillStyle="#111";c.textAlign="center";c.fillText(String(m.timeline.length),mx+cw-44*s-bw/2,y+66*s);c.textAlign="left";
-    if(!rows.length){c.font=F(500,34);c.fillStyle=dim;c.textAlign="center";c.fillText("這天沒有行程或待辦",mx+cw/2,y+h/2+30*s);c.textAlign="left";}
-    rows.forEach((r,i)=>{
-      const ry=y+150*s+i*100*s+40*s;
-      c.font=F(500,28);c.fillStyle=dim;c.fillText(r.time||"整天",mx+44*s,ry);
-      c.fillStyle=r.c;wpRR(c,mx+190*s,ry-30*s,8*s,60*s,4*s);c.fill();
-      if(r.kind==="todo"){
-        c.lineWidth=5*s;c.strokeStyle=r.c;c.beginPath();c.arc(mx+240*s,ry,18*s,0,Math.PI*2);
-        if(r.done){c.fillStyle=r.c;c.fill();c.strokeStyle="#111";c.lineWidth=5*s;c.beginPath();c.moveTo(mx+231*s,ry);c.lineTo(mx+238*s,ry+8*s);c.lineTo(mx+250*s,ry-8*s);c.stroke();}else c.stroke();
-      }
-      c.font=F(600,36);c.fillStyle=r.done?"rgba(255,255,255,.45)":"#fff";
-      c.fillText(wpFit(c,r.t,cw-(r.kind==="todo"?330:260)*s),mx+(r.kind==="todo"?280:224)*s,ry);
-    });
-    if(m.timeline.length>rows.length){c.font=F(500,26);c.fillStyle=dim;c.fillText(`還有 ${m.timeline.length-rows.length} 項`,mx+44*s,y+h-30*s);}
-  }else{
-    const g=24*s,qw=(cw-g)/2,qh=440*s;
-    QUADS.forEach((q,i)=>{
-      const x=mx+(i%2)*(qw+g),yy=y+Math.floor(i/2)*(qh+g),list=m.quads[q.k]||[];
-      c.fillStyle=card;wpRR(c,x,yy,qw,qh,36*s);c.fill();
-      c.textBaseline="middle";c.textAlign="left";
-      c.font=F(700,30);c.fillStyle=q.c;c.fillText(q.l,x+36*s,yy+58*s);
-      c.fillStyle=q.c;c.beginPath();c.arc(x+qw-52*s,yy+58*s,24*s,0,Math.PI*2);c.fill();
-      c.font=F(700,26);c.fillStyle="#111";c.textAlign="center";c.fillText(String(list.length),x+qw-52*s,yy+58*s);c.textAlign="left";
-      list.slice(0,4).forEach((t,j)=>{
-        const ry=yy+128*s+j*66*s;
-        c.lineWidth=4*s;c.strokeStyle=q.c;c.beginPath();c.arc(x+50*s,ry,15*s,0,Math.PI*2);c.stroke();
-        const right=t.due?(t.time||fmtMD(t.due)):"";
-        c.font=F(500,26);const rw=right?c.measureText(right).width+16*s:0;
-        c.font=F(600,32);c.fillStyle="#fff";c.fillText(wpFit(c,t.text,qw-110*s-rw),x+82*s,ry);
-        if(right){c.font=F(500,26);c.fillStyle=t.overdue?"#FF8A80":dim;c.textAlign="right";c.fillText(right,x+qw-30*s,ry);c.textAlign="left";}
-      });
-      if(list.length>4){c.font=F(500,26);c.fillStyle=dim;c.fillText(`還有 ${list.length-4} 項`,x+36*s,yy+qh-34*s);}
-      if(!list.length){c.font=F(500,28);c.fillStyle="rgba(255,255,255,.3)";c.fillText("沒有事項",x+36*s,yy+130*s);}
-    });
-  }
-}
-
-function WallpaperPanel({model}){
-  const cvRef=useRef(null);
-  const [size,setSize]=useState(0),[bg,setBg]=useState("night"),[layout,setLayout]=useState("matrix"),[photo,setPhoto]=useState(null),[msg,setMsg]=useState("");
-  const [,W,H]=WP_SIZES[size];
-  useEffect(()=>{if(cvRef.current)drawWallpaper(cvRef.current,W,H,model,{bg,layout,photo});},[model,W,H,bg,layout,photo]);
-  function pickPhoto(e){
-    const f=e.target.files&&e.target.files[0];if(!f)return;
-    const url=URL.createObjectURL(f),im=new Image();
-    im.onload=()=>{setPhoto(im);};im.onerror=()=>setMsg("無法讀取這張圖片");im.src=url;
-    e.target.value="";
-  }
-  function toBlob(){return new Promise(res=>cvRef.current.toBlob(res,"image/png"));}
-  async function save(){
-    const b=await toBlob();if(!b){setMsg("匯出失敗");return;}
-    const name=`YCStudio_桌布_${todayISO()}.png`,file=new File([b],name,{type:"image/png"});
-    if(navigator.canShare&&navigator.canShare({files:[file]})){
-      try{await navigator.share({files:[file]});setMsg("已開啟分享選單，選「儲存圖片」或「用作桌布」");return;}catch(e){if(e&&e.name==="AbortError")return;}
-    }
-    const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
-    setMsg("已下載 PNG，到相簿找到後「用作桌布」");
-  }
-  const chip=(on,fn,l)=><button className={"filt-btn"+(on?" on":"")} onClick={fn}>{l}</button>;
-  return(<div className="card" style={{marginTop:"1.2rem"}}>
-    <div className="card-hd"><span>🖼 鎖定畫面桌布</span></div>
-    <div className="wp-grid">
-      <div className="wp-prev"><canvas ref={cvRef} style={{width:"100%",height:"auto",borderRadius:18,display:"block",background:"#111"}}/></div>
-      <div className="wp-opts">
-        <div className="wp-lab">版型</div>
-        <div className="filt-row">{chip(layout==="matrix",()=>setLayout("matrix"),"週曆＋矩陣")}{chip(layout==="timeline",()=>setLayout("timeline"),"週曆＋時間軸")}</div>
-        <div className="wp-lab">背景</div>
-        <div className="filt-row">
-          {[["night","夜空"],["dusk","暮色"],["forest","森林"],["graphite","石墨"]].map(([k,l])=>chip(!photo&&bg===k,()=>{setPhoto(null);setBg(k);},l))}
-          <label className={"filt-btn"+(photo?" on":"")} style={{cursor:"pointer"}}>{photo?"自選照片 ✓":"自選照片"}<input type="file" accept="image/*" style={{display:"none"}} onChange={pickPhoto}/></label>
-        </div>
-        <div className="wp-lab">尺寸</div>
-        <select value={size} onChange={e=>setSize(Number(e.target.value))}>{WP_SIZES.map((z,i)=><option key={i} value={i}>{z[0]}</option>)}</select>
-        <button className="btn-solid" style={{marginTop:".9rem",padding:".6rem 1.2rem"}} onClick={save}>儲存 / 分享桌布</button>
-        {msg&&<div className="wp-note">{msg}</div>}
-        <div className="wp-note">時鐘由 iOS 自己畫在上方留白處。桌布是靜態圖片，待辦改變後要重新匯出才會更新。自選照片只在本機使用，不會上傳。</div>
-      </div>
-    </div>
-  </div>);
-}
-
 function TodayView({data,upd,selectProj}){
   const today=todayISO();
   const projects=React.useMemo(()=>data.projects.filter(p=>!p.archived),[data]);
@@ -3389,13 +3265,6 @@ function TodayView({data,upd,selectProj}){
   const lunar=solarToLunar(sel);
   const selLabel=`${fmtMD(sel)} 星期${WDAYS[new Date(sel+"T00:00:00").getDay()]}`;
   const openCount=tasks.filter(t=>!t.done).length;
-  const model=React.useMemo(()=>({
-    dateLabel:selLabel,
-    week:Array.from({length:7},(_,i)=>{const iso=addDays(weekStart(today,0),i);return {dow:WDAYS[i],n:Number(iso.slice(8,10)),today:iso===today,chips:dayItems(iso,projects).map(x=>({t:x.text,c:x.color}))};}),
-    quads:Object.fromEntries(QUADS.map(q=>[q.k,tasks.filter(t=>t.q===q.k&&!t.done).sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"))])),
-    timeline:timeline.map(x=>({time:x.time,text:x.text,t:x.text,c:x.color,kind:x.kind,done:x.done})),
-  }),[projects,tasks,timeline,selLabel,today]);
-
   return(<div className="today-wrap">
     <div className="proj-hdr">
       <div className="proj-title">今日</div>
@@ -3465,7 +3334,6 @@ function TodayView({data,upd,selectProj}){
         </div>
       </div>
     </div>
-    <WallpaperPanel model={model}/>
     {drag&&<div className="qx-ghost" style={{left:drag.x,top:drag.y}}>{drag.text}</div>}
     <div className="mobile-spacer"/>
   </div>);
@@ -3623,7 +3491,7 @@ function App(){
           <div className="sb-sec">工具</div>
           <div className={`sb-item${showToday?" on":""}`} onClick={()=>{setShowToday(true);setShowAllTodos(false);setShowAllCal(false);setShowAllMats(false);setShowTools(false);setShowCaseOverview(false);setShowArchived(false);setSbOpen(false);}}>
             <span style={{fontSize:"1rem"}}>◐</span>
-            <div className="sb-info"><div className="sb-name">今日</div><div className="sb-sub">矩陣 · 時間軸 · 桌布</div></div>
+            <div className="sb-info"><div className="sb-name">今日</div><div className="sb-sub">矩陣 · 時間軸</div></div>
           </div>
           <div className={`sb-item${showAllTodos?" on":""}`} onClick={()=>{setShowAllTodos(true);setShowAllCal(false);setShowAllMats(false);setShowCaseOverview(false);setAllTodosFilter("pending");setSbOpen(false);}}>
             <span style={{fontSize:"1rem"}}>☑</span>
