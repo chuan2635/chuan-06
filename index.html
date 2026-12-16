@@ -1567,7 +1567,7 @@ function AttachmentSection({proj,upd}){
 function OverviewTab({proj,upd,openModal,setTab}){
   const done=(proj.milestones||[]).filter(m=>m.status==="done").length,total=proj.milestones.length,pct=total?Math.round(done/total*100):0,stIdx=STAGES.indexOf(proj.stage);
   const updMs=(id,ch)=>upd(p=>({...p,milestones:p.milestones.map(m=>m.id===id?{...m,...ch}:m)}));
-  const delMs=id=>upd(p=>({...p,milestones:p.milestones.filter(m=>m.id!==id)}));
+  const delMs=id=>upd(p=>({...p,milestones:dropMilestone(p.milestones,id)}));
   const togTodo=id=>upd(p=>({...p,todos:p.todos.map(t=>t.id===id?{...t,done:!t.done}:t)}));
   const delTodo=id=>upd(p=>({...p,todos:p.todos.filter(t=>t.id!==id)}));
   const delComm=id=>upd(p=>({...p,comms:(p.comms||[]).filter(c=>c.id!==id)}));
@@ -2227,7 +2227,7 @@ function AllTodosView({data,upd,initialFilter}){
 }
 
 function MobileNav({tab,setTab}){
-  const items=[{id:"overview",l:"概覽",icon:"⊞"},{id:"progress",l:"進度",icon:"◈"},{id:"timeline",l:"活動",icon:"≡"},{id:"finance",l:"財務",icon:"◇"},{id:"cal",l:"行事曆",icon:"▦"}];
+  const items=[{id:"overview",l:"概覽",icon:"⊞"},{id:"progress",l:"進度",icon:"◈"},{id:"timeline",l:"活動",icon:"≡"},{id:"finance",l:"財務",icon:"◇"},{id:"warranty",l:"保固",icon:"◎"},{id:"cal",l:"行事曆",icon:"▦"}];
   return(<nav className="mobile-nav">{items.map(it=>(<button key={it.id} className={`mn-btn${tab===it.id?" on":""}`} onClick={()=>setTab(it.id)}>
     <span className="mn-icon">{it.icon}</span>
     <span className="mn-label">{it.l}</span>
@@ -2236,7 +2236,7 @@ function MobileNav({tab,setTab}){
 
 function ProjectPanel({proj,tab,setTab,upd,openModal,calYM,setCalYM,setShowAllTodos,setShowAllCal,setArchiveTarget,data,updGlobal}){
   const pendCount=(proj.pendings||[]).filter(pd=>pd.status==="urgent"||pd.status==="pending").length;
-  const TABS=[{id:"overview",l:"概覽"},{id:"progress",l:"工程進度"},{id:"timeline",l:"活動日誌"},{id:"finance",l:"財務"},{id:"materials",l:"材質表"},{id:"hardware",l:"五金表"},{id:"cal",l:"行事曆"}];
+  const TABS=[{id:"overview",l:"概覽"},{id:"progress",l:"工程進度"},{id:"timeline",l:"活動日誌"},{id:"finance",l:"財務"},{id:"warranty",l:"保固"},{id:"materials",l:"材質表"},{id:"hardware",l:"五金表"},{id:"cal",l:"行事曆"}];
   return(<>
     {proj.archived&&<div className="archived-banner">
       <div><span className="archived-badge">已歸檔</span> <span className="archived-banner-txt">此案件已歸檔{proj.archivedAt?` · ${fmtD(proj.archivedAt)}`:""}</span></div>
@@ -2260,6 +2260,7 @@ function ProjectPanel({proj,tab,setTab,upd,openModal,calYM,setCalYM,setShowAllTo
     {tab==="progress"&&<ProgressTab proj={proj} upd={upd}/>}
     {tab==="timeline"&&<ActivityLogTab proj={proj} upd={upd} openModal={openModal}/>}
     {tab==="finance"&&<FinanceTab proj={proj} upd={upd} openModal={openModal}/>}
+    {tab==="warranty"&&<WarrantyTab key={proj.id} proj={proj} upd={upd}/>}
     {tab==="materials"&&<MaterialsTab proj={proj} upd={upd} data={data} updGlobal={updGlobal}/>}
     {tab==="hardware"&&<HardwareTab proj={proj} upd={upd} data={data} updGlobal={updGlobal}/>}
     {tab==="cal"&&<CalendarView proj={proj} calYM={calYM} setCalYM={setCalYM}/>}
@@ -2432,6 +2433,227 @@ function CaseOverviewView({data,selectProj}){
 }
 
 // ── ProgressTab ────────────────────────────────────────────────
+/* ═══ 第二階段：進度表與保固 ═══ */
+/* SCHED-LOGIC-START */
+const WORK_TEMPLATE=[
+  ["protect","保護工程",1,[]],["demo","拆除工程",3,["protect"]],["rough","泥作粗胚",4,["demo"]],
+  ["mep","水電工程",5,["rough"]],["ac","冷氣配管",2,["rough"]],["water","防水工程",3,["mep","ac"]],
+  ["tile","泥作貼磚",5,["water"]],["wood","木作工程",10,["tile"]],["paint","油漆工程",6,["wood"]],
+  ["cab","系統櫃",4,["paint"]],["alu","鋁框門、燈具",3,["paint"]],["floor","木地板",2,["cab","alu"]],
+  ["bath","衛浴、廚具設備",2,["cab"]],["glass","玻璃、鏡子",2,["floor","bath"]],["clean","細清",1,["glass"]],
+  ["curtain","窗簾",1,["clean"]],["wrap","收尾",2,["curtain"]],["accept","屋主驗收",1,["wrap"]],
+].map(([k,title,days,deps])=>({k,title,days,deps}));
+const dayAt=iso=>new Date(iso+"T12:00:00");
+const isoOf=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const addCal=(iso,n)=>{const d=dayAt(iso);d.setDate(d.getDate()+n);return isoOf(d);};
+const isWorkday=iso=>{const w=dayAt(iso).getDay();return w!==0&&w!==6&&!TW_HOLIDAYS[iso];};
+const onWorkday=iso=>{let x=iso;while(!isWorkday(x))x=addCal(x,1);return x;};
+const nextWorkday=iso=>onWorkday(addCal(iso,1));
+const endOf=(start,days)=>{let x=onWorkday(start);for(let i=1;i<days;i++)x=nextWorkday(x);return x;};
+const workdaysBetween=(a,b)=>{let n=0;for(let x=a;x<=b;x=addCal(x,1))if(isWorkday(x))n++;return Math.max(n,1);};
+/* 依範本排程；沒勾選的工項，其前置自動往後接 */
+function buildSchedule(startDate,picked,makeId){
+  const byKey=Object.fromEntries(WORK_TEMPLATE.map(t=>[t.k,t]));
+  const liveDeps=k=>byKey[k].deps.flatMap(d=>picked[d]?[d]:liveDeps(d));
+  const done={},out=[];
+  for(const t of WORK_TEMPLATE){
+    if(!picked[t.k])continue;
+    const deps=[...new Set(liveDeps(t.k))];
+    const after=deps.map(d=>done[d].end).sort().pop();
+    const start=after?nextWorkday(after):onWorkday(startDate);
+    const days=Math.max(1,Math.round(Number(picked[t.k]))||t.days);
+    const m={id:makeId(),title:t.title,trade:t.title,days,deps:deps.map(d=>done[d].id),start,end:endOf(start,days),status:"pending",prio:"mid"};
+    done[t.k]=m;out.push(m);
+  }
+  return out;
+}
+/* 最早可開工日＝所有前置完成日的下一個工作天 */
+function earliestStart(m,list){
+  const ends=(m.deps||[]).map(id=>list.find(x=>x.id===id)).filter(Boolean).map(x=>x.end||x.start).filter(Boolean).sort();
+  return ends.length?nextWorkday(ends[ends.length-1]):null;
+}
+const isClash=(m,list)=>{if(m.status==="done"||!m.start)return false;const e=earliestStart(m,list);return !!e&&m.start<e;};
+/* 按下「順延」才執行：只往後推未完成且有衝突的工項，保留工作天數 */
+function shiftClashes(list){
+  let out=list.map(m=>({...m}));
+  for(let round=0;round<=out.length;round++){
+    let moved=false;
+    out=out.map(m=>{
+      if(!isClash(m,out))return m;
+      const days=workdaysBetween(m.start,m.end||m.start),start=earliestStart(m,out);
+      moved=true;return {...m,start,end:endOf(start,days)};
+    });
+    if(!moved)break;
+  }
+  return out;
+}
+/* 刪除工項時，把它的前置接給後面的工項 */
+function dropMilestone(list,id){
+  const gone=list.find(m=>m.id===id);
+  return list.filter(m=>m.id!==id).map(m=>(m.deps||[]).includes(id)?{...m,deps:[...new Set([...m.deps.filter(d=>d!==id),...(gone?.deps||[])])]}:m);
+}
+/* 前置關係是否會繞成一圈 */
+function makesLoop(list,id,deps){
+  const seen=new Set(),walk=x=>{if(x===id)return true;if(seen.has(x))return false;seen.add(x);return (list.find(m=>m.id===x)?.deps||[]).some(walk);};
+  return deps.some(walk);
+}
+/* 保固 1 年自驗收日起算 */
+function warrantyInfo(p,today){
+  if(!p.acceptDate)return null;
+  const d=dayAt(p.acceptDate);d.setFullYear(d.getFullYear()+1);
+  if(d.getMonth()!==dayAt(p.acceptDate).getMonth())d.setDate(0);
+  const until=isoOf(d),left=Math.round((dayAt(until)-dayAt(today))/86400000);
+  return{until,left,state:left<0?"expired":left<=30?"soon":"active"};
+}
+/* SCHED-LOGIC-END */
+
+function ScheduleSection({proj,upd}){
+  const list=proj.milestones||[];
+  const rows=list.filter(m=>m.start).slice().sort((a,b)=>a.start.localeCompare(b.start));
+  const [tpl,setTpl]=useState(null);
+  const [edit,setEdit]=useState(null);
+  const today=todayISO();
+  const clashes=list.filter(m=>isClash(m,list));
+  const first=rows[0]?.start,last=rows.reduce((a,m)=>(m.end||m.start)>a?(m.end||m.start):a,first||"");
+  const days=[];
+  if(first)for(let x=first;x<=last&&days.length<800;x=addCal(x,1))days.push(x);
+  const W=18,NAME=window.innerWidth<600?100:132;
+  /* 打開時捲到第一個未完成的工項 */
+  const scroller=useRef(null);
+  const focus=rows.find(m=>m.status!=="done")?.start;
+  useEffect(()=>{if(scroller.current&&focus)scroller.current.scrollLeft=Math.max(0,days.indexOf(focus)-3)*W;},[focus,first]);
+  const openTpl=()=>setTpl({start:today,picked:Object.fromEntries(WORK_TEMPLATE.map(t=>[t.k,t.days]))});
+  const apply=()=>{
+    if(!tpl.start)return;
+    const add=buildSchedule(tpl.start,tpl.picked,uid);
+    if(!add.length)return;
+    if(list.length&&!window.confirm("此案已有 "+list.length+" 個里程碑。新增 "+add.length+" 個工項（原有的保留）？"))return;
+    upd(p=>({...p,milestones:[...(p.milestones||[]),...add]}));
+    setTpl(null);
+  };
+  const saveEdit=()=>{
+    const {id,title,trade,start,end,status,deps}=edit;
+    if(!title.trim())return;
+    if(start&&end&&end<start){window.alert("結束日期早於開始日期");return;}
+    if(makesLoop(list,id,deps)){window.alert("前置工項繞成一圈了，請取消其中一個");return;}
+    upd(p=>({...p,milestones:p.milestones.map(m=>m.id===id?{...m,title,trade,start,end,status,deps}:m)}));
+    setEdit(null);
+  };
+  const mono={fontFamily:"'DM Mono',monospace",fontSize:".62rem",color:"var(--t3)"};
+  return(<div className="card" style={{marginBottom:"1.6rem"}}>
+    <div className="card-hd">進度表<button className="add-btn" onClick={()=>tpl?setTpl(null):openTpl()}>{tpl?"取消":"套用工序範本"}</button></div>
+    {tpl&&<div style={{marginBottom:"1rem",border:"1px solid var(--b2)",borderRadius:"var(--rs)",padding:".8rem"}}>
+      <div className="ef" style={{maxWidth:220}}><label>開工日</label><input type="date" value={tpl.start} onChange={e=>setTpl(t=>({...t,start:e.target.value}))}/></div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(190px,1fr))",gap:".35rem .8rem",margin:".8rem 0"}}>
+        {WORK_TEMPLATE.map(t=><label key={t.k} style={{display:"flex",alignItems:"center",gap:".4rem",fontSize:".82rem"}}>
+          <input type="checkbox" checked={t.k in tpl.picked} onChange={e=>setTpl(f=>{const picked={...f.picked};if(e.target.checked)picked[t.k]=t.days;else delete picked[t.k];return{...f,picked};})}/>
+          <span style={{flex:1}}>{t.title}</span>
+          <input type="number" min="1" disabled={!(t.k in tpl.picked)} value={tpl.picked[t.k]??""} onChange={e=>setTpl(f=>({...f,picked:{...f.picked,[t.k]:e.target.value}}))} style={{width:52,fontSize:16,border:"1px solid var(--b2)",borderRadius:5,padding:"0 .3rem"}}/>
+          <span style={mono}>天</span>
+        </label>)}
+      </div>
+      <button className="btn-solid" onClick={apply}>產生進度表</button>
+      <div style={{...mono,marginTop:".5rem"}}>工作天為週一到週五並跳過系統內的國定假日；天數是預設值，請依工班回覆調整。</div>
+    </div>}
+    {clashes.length>0&&<div style={{background:"var(--red-bg)",color:"var(--red)",borderRadius:"var(--rs)",padding:".55rem .8rem",marginBottom:".8rem",display:"flex",gap:".6rem",alignItems:"center",flexWrap:"wrap",fontSize:".82rem"}}>
+      <span style={{flex:1}}>⚠ {clashes.length} 個工項在前置完成前就開工：{clashes.map(m=>m.title).join("、")}</span>
+      <button className="add-btn" onClick={()=>upd(p=>({...p,milestones:shiftClashes(p.milestones||[])}))}>順延</button>
+    </div>}
+    {rows.length===0?<Empty text="尚無有日期的工項"/>:
+    <div ref={scroller} style={{overflowX:"auto"}}>
+      <div style={{width:NAME+days.length*W}}>
+        <div style={{display:"flex",marginLeft:NAME,height:22}}>
+          {days.map((d,i)=><div key={d} style={{...mono,width:W,flexShrink:0,whiteSpace:"nowrap",fontSize:".55rem"}}>{(i===0||dayAt(d).getDay()===1)?Number(d.slice(5,7))+"/"+Number(d.slice(8)):""}</div>)}
+        </div>
+        {rows.map(m=>{
+          const off=days.indexOf(m.start),span=Math.max(1,days.indexOf(m.end||m.start)-off+1),bad=isClash(m,list);
+          return(<div key={m.id} data-gantt={m.title} onClick={()=>setEdit({...m,trade:m.trade||"",end:m.end||"",deps:m.deps||[]})} style={{display:"flex",height:28,cursor:"pointer",borderTop:"1px solid var(--b1)"}}>
+            <div style={{width:NAME,flexShrink:0,position:"sticky",left:0,zIndex:1,background:"var(--sf)",fontSize:".76rem",lineHeight:"28px",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",paddingRight:6,color:bad?"var(--red)":"inherit"}}>{m.title}</div>
+            <div style={{position:"relative",width:days.length*W}}>
+              {days.map((d,i)=>(!isWorkday(d)||d===today)&&<div key={d} style={{position:"absolute",left:i*W,width:W,top:0,bottom:0,background:d===today?"var(--brass-lt)":"var(--sf3)",opacity:.7}}/>)}
+              <div title={fmtD(m.start)+" → "+fmtD(m.end||m.start)} style={{position:"absolute",left:off*W+1,width:span*W-2,top:7,height:14,borderRadius:4,background:bad?"var(--red)":MSS[m.status]?.dot||"#C5B8A5"}}/>
+            </div>
+          </div>);
+        })}
+      </div>
+    </div>}
+    {edit&&<div className="ms-edit-panel" style={{marginTop:".8rem"}}>
+      <div className="ms-edit-grid">
+        <div className="ef"><label>工項名稱</label><input value={edit.title} onChange={e=>setEdit(f=>({...f,title:e.target.value}))}/></div>
+        <div className="ef"><label>工種</label><input value={edit.trade} onChange={e=>setEdit(f=>({...f,trade:e.target.value}))}/></div>
+        <div className="ef"><label>開始日期</label><input type="date" value={edit.start||""} onChange={e=>setEdit(f=>({...f,start:e.target.value}))}/></div>
+        <div className="ef"><label>結束日期</label><input type="date" value={edit.end} onChange={e=>setEdit(f=>({...f,end:e.target.value}))}/></div>
+        <div className="ef"><label>狀態</label><select value={edit.status} onChange={e=>setEdit(f=>({...f,status:e.target.value}))}>{Object.entries(MSS).map(([k,v])=><option key={k} value={k}>{v.l}</option>)}</select></div>
+        <div className="ef fw"><label>前置工項（要先完成）</label>
+          <div style={{display:"flex",flexWrap:"wrap",gap:".3rem"}}>
+            {list.filter(m=>m.id!==edit.id).map(m=><button key={m.id} className={"filt-btn"+(edit.deps.includes(m.id)?" on":"")} onClick={()=>setEdit(f=>({...f,deps:f.deps.includes(m.id)?f.deps.filter(d=>d!==m.id):[...f.deps,m.id]}))}>{m.title}</button>)}
+          </div>
+        </div>
+      </div>
+      <div className="ms-edit-ft">
+        <button className="btn-ghost" style={{marginRight:"auto",color:"var(--red)"}} onClick={()=>{if(window.confirm("刪除「"+edit.title+"」？")){upd(p=>({...p,milestones:dropMilestone(p.milestones,edit.id)}));setEdit(null);}}}>刪除</button>
+        <button className="btn-ghost" onClick={()=>setEdit(null)}>取消</button>
+        <button className="btn-solid" onClick={saveEdit}>儲存</button>
+      </div>
+    </div>}
+  </div>);
+}
+
+function WarrantyTab({proj,upd}){
+  const today=todayISO(),info=warrantyInfo(proj,today);
+  const repairs=proj.repairs||[];
+  const blank={date:today,desc:"",covered:"tbd"};
+  const [form,setForm]=useState(blank);
+  const add=()=>{if(!form.desc.trim())return;upd(p=>({...p,repairs:[...(p.repairs||[]),{id:uid(),...form,desc:form.desc.trim(),done:false}]}));setForm(blank);};
+  const set=(id,ch)=>upd(p=>({...p,repairs:(p.repairs||[]).map(r=>r.id===id?{...r,...ch}:r)}));
+  const COV={tbd:"待判定",yes:"保固內",no:"保固外"};
+  return(<div className="grid2">
+    <div className="card">
+      <div className="card-hd">保固期</div>
+      <div className="ef" style={{maxWidth:220}}><label>完工驗收日</label><input type="date" value={proj.acceptDate||""} onChange={e=>upd(p=>({...p,acceptDate:e.target.value}))}/></div>
+      <div style={{marginTop:".8rem",fontSize:".9rem",color:info?.state==="soon"?"var(--red)":"inherit"}}>
+        {!info?"填入驗收日後自動計算 1 年保固。":info.state==="expired"?"保固已於 "+fmtD(info.until)+" 到期":"保固至 "+fmtD(info.until)+"（剩 "+info.left+" 天）"}
+      </div>
+    </div>
+    <div className="card">
+      <div className="card-hd">報修紀錄</div>
+      {repairs.length===0&&<Empty text="尚無報修"/>}
+      {repairs.map(r=><div key={r.id} style={{display:"flex",gap:".5rem",alignItems:"center",borderTop:"1px solid var(--b1)",padding:".45rem 0",flexWrap:"wrap"}}>
+        <button className={"chk"+(r.done?" on":"")} onClick={()=>set(r.id,{done:!r.done})}>{r.done?"✓":""}</button>
+        <div style={{flex:1,minWidth:140}}>
+          <div style={{fontSize:".86rem",textDecoration:r.done?"line-through":"none"}}>{r.desc}</div>
+          <div style={{fontFamily:"'DM Mono',monospace",fontSize:".62rem",color:"var(--t3)"}}>{fmtD(r.date)}</div>
+        </div>
+        <select value={r.covered||"tbd"} onChange={e=>set(r.id,{covered:e.target.value})} style={{fontSize:16,border:"1px solid var(--b2)",borderRadius:5}}>{Object.entries(COV).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
+        <DelX onClick={()=>{if(window.confirm("刪除這筆報修？"))upd(p=>({...p,repairs:(p.repairs||[]).filter(x=>x.id!==r.id)}));}}/>
+      </div>)}
+      <div className="ms-edit-grid" style={{marginTop:".8rem"}}>
+        <div className="ef"><label>報修日期</label><input type="date" value={form.date} onChange={e=>setForm(f=>({...f,date:e.target.value}))}/></div>
+        <div className="ef"><label>保固判定</label><select value={form.covered} onChange={e=>setForm(f=>({...f,covered:e.target.value}))}>{Object.entries(COV).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
+        <div className="ef fw"><label>內容</label><textarea value={form.desc} onChange={e=>setForm(f=>({...f,desc:e.target.value}))}/></div>
+      </div>
+      <div className="ms-edit-ft"><button className="btn-solid" onClick={add}>新增報修</button></div>
+    </div>
+  </div>);
+}
+
+/* 首頁提醒：保固 30 天內到期、未結報修（含已歸檔案件） */
+function WarrantyAlerts({projects,selectProj}){
+  const today=todayISO();
+  const items=projects.map(p=>{
+    const info=warrantyInfo(p,today),open=(p.repairs||[]).filter(r=>!r.done).length;
+    const text=[info?.state==="soon"?"保固剩 "+info.left+" 天（"+fmtD(info.until)+"）":"",open?open+" 件報修未結":""].filter(Boolean).join(" · ");
+    return text?{p,text}:null;
+  }).filter(Boolean);
+  if(!items.length)return null;
+  return(<div className="card" style={{padding:".9rem 1rem",marginBottom:"1rem"}}>
+    <div className="card-hd" style={{marginBottom:".4rem"}}>保固提醒</div>
+    {items.map(({p,text})=><div key={p.id} onClick={()=>selectProj(p.id)} style={{display:"flex",justifyContent:"space-between",gap:".8rem",cursor:"pointer",fontSize:".84rem",padding:".25rem 0"}}>
+      <span>{p.name}</span><span style={{color:"var(--red)",textAlign:"right"}}>{text}</span>
+    </div>)}
+  </div>);
+}
+
 function ProgressTab({proj,upd}){
   // ── Reminders state ──
   const remGroups=proj.remGroups||[];
@@ -2493,6 +2715,7 @@ function ProgressTab({proj,upd}){
   const removeItem=(id)=>{upd(d=>({...d,progress:(d.progress||[]).filter(x=>x.id!==id)}));};
   return(
     <div>
+      <ScheduleSection key={proj.id} proj={proj} upd={upd}/>
       {/* ══ 提醒事項 ══ */}
       <div style={{marginBottom:"1.6rem"}}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:".75rem"}}>
@@ -3128,6 +3351,7 @@ function TodayView({data,upd,selectProj}){
       <div className="proj-title">今日</div>
       <div className="proj-meta-row"><span className="proj-meta">{fmtMD(today)} 星期{WDAYS[new Date().getDay()]}{solarToLunar(today)?` · 農曆${solarToLunar(today).m}月${solarToLunar(today).d}`:""} · {openCount} 件待辦</span></div>
     </div>
+    <WarrantyAlerts projects={data.projects} selectProj={selectProj}/>
     {/* 週列 */}
     <div className="card" style={{padding:".9rem 1rem"}}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:".5rem"}}>
