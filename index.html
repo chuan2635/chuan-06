@@ -9,6 +9,7 @@
 <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
 <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
 <script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
+<script src="https://unpkg.com/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <style>*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}body{background:#F2EFE9;color:#1C1A17;font-family:'Plus Jakarta Sans',sans-serif;font-size:16px;line-height:1.65;min-height:100vh;}#root{min-height:100vh;}
 
 </style>
@@ -21,6 +22,23 @@ const { useState, useEffect, useCallback, useRef } = React;
 const SURL="https://hrxyylqngkubruivwsdm.supabase.co";
 const SKEY="sb_publishable_-ShQ0-R3viUcSxjy0o-oeA_GnPuB8_O";
 const DID="main";
+
+/* ═══════════════════════════════════
+   登入（Supabase Auth / Google）
+   資料表由 RLS 限制只有擁有者帳號能讀寫（見 supabase/migrations/002_auth_rls.sql）。
+   前端閘門只負責體驗，真正擋人的是資料庫權限。
+   ═══════════════════════════════════ */
+const sbAuth=window.supabase.createClient(SURL,SKEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+async function authToken(){
+  const {data}=await sbAuth.auth.getSession();
+  return data&&data.session?data.session.access_token:null;
+}
+async function signOutAndReload(){
+  try{await Sync.flushAll();}catch(e){}
+  try{Object.keys(localStorage).filter(k=>k.startsWith("ys-lost-")||k.startsWith("ys-pending-")).forEach(k=>localStorage.removeItem(k));}catch(e){}
+  try{await sbAuth.auth.signOut();}catch(e){}
+  location.reload();
+}
 
 /* ═══════════════════════════════════
    雲端同步引擎 v2 — 一案件一列
@@ -38,7 +56,9 @@ const Sync=(()=>{
   const PEND="ys-pending-"+NS;
   const setStatus=s=>{if(s!==status){status=s;cb.onStatus&&cb.onStatus(s);}};
   async function sb(q,opt={}){
-    const r=await fetch(`${SURL}/rest/v1/studio_data${q}`,{...opt,headers:{apikey:SKEY,Authorization:`Bearer ${SKEY}`,"Content-Type":"application/json",...(opt.headers||{})}});
+    const tok=await authToken();
+    if(!tok)throw new Error("尚未登入");
+    const r=await fetch(`${SURL}/rest/v1/studio_data${q}`,{...opt,headers:{apikey:SKEY,Authorization:`Bearer ${tok}`,"Content-Type":"application/json",...(opt.headers||{})}});
     if(!r.ok){const t=await r.text().catch(()=>"");throw new Error(`HTTP ${r.status} ${t.slice(0,120)}`);}
     const t=await r.text();return t?JSON.parse(t):null;
   }
@@ -3238,7 +3258,10 @@ function App(){
   if(loadErr)return(<div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",height:"100vh",background:"#F2EFE9",fontFamily:"'Plus Jakarta Sans',sans-serif",gap:"1rem",padding:"1rem",textAlign:"center"}}>
     <div style={{fontFamily:"'DM Serif Display',serif",fontSize:"1.4rem",color:"#1C1A17"}}>無法讀取雲端資料</div>
     <div style={{fontSize:".85rem",color:"#6A6560",maxWidth:480,wordBreak:"break-word"}}>{loadErr}</div>
-    <button onClick={startLoad} style={{padding:".6rem 1.6rem",background:"#1C1A17",color:"#F8F4EC",border:"none",borderRadius:7,cursor:"pointer",fontSize:".9rem"}}>重新讀取</button>
+    <div style={{display:"flex",gap:".6rem"}}>
+      <button onClick={startLoad} style={{padding:".6rem 1.6rem",background:"#1C1A17",color:"#F8F4EC",border:"none",borderRadius:7,cursor:"pointer",fontSize:".9rem"}}>重新讀取</button>
+      <button onClick={signOutAndReload} style={{padding:".6rem 1.2rem",background:"transparent",color:"#1C1A17",border:"1px solid #1C1A17",borderRadius:7,cursor:"pointer",fontSize:".9rem"}}>登出</button>
+    </div>
   </div>);
   if(loading)return(<div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:"#F2EFE9",fontFamily:"'DM Serif Display',serif",fontSize:"1.2rem",letterSpacing:".05em",color:"#C5B8A5"}}>YC Studio</div>);
 
@@ -3269,6 +3292,7 @@ function App(){
         <span className="hdr-date">{dateParts}</span>
         {typeof Notification!=="undefined"&&Notification.permission!=="granted"&&<button className="hdr-btn" style={{background:"var(--acc)",color:"var(--dark)",border:"none"}} onClick={async()=>{await Notification.requestPermission();if(data)requestAndCheckNotifications(data);}}>🔔 開啟通知</button>}
         <button className="hdr-btn" onClick={()=>{if(showToday||showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived){setShowToday(false);setShowAllCal(false);setShowAllTodos(false);setShowAllMats(false);setShowTools(false);setShowCaseOverview(false);setShowArchived(false);}else{setShowAllCal(true);}setSbOpen(false);}}>{showToday||showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived?"返回案件":"行事曆"}</button>
+        <button className="hdr-btn" onClick={signOutAndReload}>登出</button>
       </div>
     </header>
 
@@ -3492,7 +3516,37 @@ async function requestAndCheckNotifications(data, force=false) {
   if (newShown.length > 0) markShown(newShown);
 }
 
-ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+function LoginScreen({err}){
+  const [busy,setBusy]=useState(false);
+  const [e2,setE2]=useState(err||null);
+  async function go(){
+    setBusy(true);setE2(null);
+    const {error}=await sbAuth.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+location.pathname+location.search}});
+    if(error){setE2(error.message);setBusy(false);}
+  }
+  return(<div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:"#1C1A17",fontFamily:"'Plus Jakarta Sans',sans-serif",gap:"1.4rem",padding:"1rem",textAlign:"center"}}>
+    <div style={{fontFamily:"'DM Serif Display',serif",fontSize:"2rem",color:"#F8F4EC",letterSpacing:".04em"}}>YC Studio</div>
+    <div style={{fontFamily:"'DM Mono',monospace",fontSize:".7rem",color:"rgba(248,244,236,.4)",letterSpacing:".12em"}}>工程管理系統 · 請先登入</div>
+    <button onClick={go} disabled={busy} style={{padding:".75rem 2rem",background:"#C9924F",color:"#1C1A17",border:"none",borderRadius:8,cursor:busy?"default":"pointer",fontSize:".95rem",fontWeight:600,opacity:busy?.6:1}}>{busy?"前往 Google…":"使用 Google 登入"}</button>
+    {e2&&<div style={{fontSize:".8rem",color:"#E08A7A",maxWidth:360,wordBreak:"break-word"}}>{e2}</div>}
+  </div>);
+}
+
+/* 登入閘門：未登入不載入、不顯示任何資料 */
+function Root(){
+  const [st,setSt]=useState("checking"); // checking | out | in
+  useEffect(()=>{
+    let alive=true;
+    sbAuth.auth.getSession().then(({data})=>{if(alive)setSt(data&&data.session?"in":"out");});
+    const {data:sub}=sbAuth.auth.onAuthStateChange((ev,s)=>{if(alive)setSt(s?"in":"out");});
+    return()=>{alive=false;sub.subscription.unsubscribe();};
+  },[]);
+  if(st==="checking")return(<div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:"#1C1A17",fontFamily:"'DM Serif Display',serif",fontSize:"1.2rem",letterSpacing:".05em",color:"#8A7F70"}}>YC Studio</div>);
+  if(st==="out")return <LoginScreen/>;
+  return <App/>;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<Root/>);
 </script>
 </body>
 </html>
