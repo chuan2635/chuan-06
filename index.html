@@ -3517,17 +3517,27 @@ async function requestAndCheckNotifications(data, force=false) {
 }
 
 function LoginScreen({err}){
+  const [email,setEmail]=useState("");
   const [busy,setBusy]=useState(false);
+  const [sent,setSent]=useState(false);
   const [e2,setE2]=useState(err||null);
-  async function go(){
+  async function go(ev){
+    ev.preventDefault();
+    const em=email.trim();
+    if(!em)return;
     setBusy(true);setE2(null);
-    const {error}=await sbAuth.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+location.pathname+location.search}});
-    if(error){setE2(error.message);setBusy(false);}
+    const {error}=await sbAuth.auth.signInWithOtp({email:em,options:{emailRedirectTo:location.origin+location.pathname+location.search}});
+    setBusy(false);
+    if(error)setE2(error.message);else setSent(true);
   }
   return(<div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:"#1C1A17",fontFamily:"'Plus Jakarta Sans',sans-serif",gap:"1.4rem",padding:"1rem",textAlign:"center"}}>
     <div style={{fontFamily:"'DM Serif Display',serif",fontSize:"2rem",color:"#F8F4EC",letterSpacing:".04em"}}>YC Studio</div>
     <div style={{fontFamily:"'DM Mono',monospace",fontSize:".7rem",color:"rgba(248,244,236,.4)",letterSpacing:".12em"}}>工程管理系統 · 請先登入</div>
-    <button onClick={go} disabled={busy} style={{padding:".75rem 2rem",background:"#C9924F",color:"#1C1A17",border:"none",borderRadius:8,cursor:busy?"default":"pointer",fontSize:".95rem",fontWeight:600,opacity:busy?.6:1}}>{busy?"前往 Google…":"使用 Google 登入"}</button>
+    {sent?(<div style={{color:"#F8F4EC",fontSize:".9rem",lineHeight:1.7,maxWidth:340}}>登入連結已寄到<br/><b>{email.trim()}</b><br/>請到信箱點開連結（可能在垃圾信件匣）。<br/><button onClick={()=>setSent(false)} style={{marginTop:".8rem",background:"transparent",border:"none",color:"#C9924F",cursor:"pointer",fontSize:".8rem",textDecoration:"underline"}}>重新寄送</button></div>):(
+    <form onSubmit={go} style={{display:"flex",flexDirection:"column",gap:".8rem",width:"min(320px,100%)"}}>
+      <input type="email" required autoFocus value={email} onChange={e=>setEmail(e.target.value)} placeholder="Email" autoComplete="email" style={{padding:".7rem .9rem",borderRadius:8,border:"1px solid rgba(248,244,236,.2)",background:"rgba(248,244,236,.06)",color:"#F8F4EC",fontSize:".95rem",outline:"none"}}/>
+      <button type="submit" disabled={busy} style={{padding:".75rem 2rem",background:"#C9924F",color:"#1C1A17",border:"none",borderRadius:8,cursor:busy?"default":"pointer",fontSize:".95rem",fontWeight:600,opacity:busy?.6:1}}>{busy?"寄送中…":"寄送登入連結"}</button>
+    </form>)}
     {e2&&<div style={{fontSize:".8rem",color:"#E08A7A",maxWidth:360,wordBreak:"break-word"}}>{e2}</div>}
   </div>);
 }
