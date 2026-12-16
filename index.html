@@ -2505,7 +2505,38 @@ function warrantyInfo(p,today){
   const until=isoOf(d),left=Math.round((dayAt(until)-dayAt(today))/86400000);
   return{until,left,state:left<0?"expired":left<=30?"soon":"active"};
 }
+/* 月曆版面：週日起算的整週；每週把跨日工項排進不重疊的列 */
+function monthWeeks(ym){
+  const first=ym+"-01",d=dayAt(first);
+  const last=isoOf(new Date(d.getFullYear(),d.getMonth()+1,0,12));
+  const weeks=[];
+  for(let x=addCal(first,-d.getDay());x<=last;x=addCal(x,7))weeks.push(Array.from({length:7},(_,i)=>addCal(x,i)));
+  return weeks;
+}
+function weekBars(week,items){
+  const from=week[0],to=week[6],lanes=[];
+  return items.filter(m=>m.start&&m.start<=to&&(m.end||m.start)>=from)
+    .sort((a,b)=>a.start.localeCompare(b.start)||(b.end||b.start).localeCompare(a.end||a.start))
+    .map(m=>{
+      const end=m.end&&m.end>=m.start?m.end:m.start;
+      const col=m.start<from?0:week.indexOf(m.start),stop=end>to?6:week.indexOf(end);
+      let lane=lanes.findIndex(used=>used<col);
+      if(lane<0)lane=lanes.length;
+      lanes[lane]=stop;
+      return{m,col,span:stop-col+1,lane};
+    });
+}
+/* 預設月份：本月有工項就看本月，否則看第一個未完成的，再否則看最後一個 */
+function focusMonth(list,today){
+  const rows=list.filter(m=>m.start),ym=today.slice(0,7);
+  if(!rows.length||rows.some(m=>m.start.slice(0,7)<=ym&&(m.end||m.start).slice(0,7)>=ym))return ym;
+  const sorted=rows.slice().sort((a,b)=>a.start.localeCompare(b.start));
+  return (sorted.find(m=>m.status!=="done")||sorted[sorted.length-1]).start.slice(0,7);
+}
 /* SCHED-LOGIC-END */
+
+const TRADE_COLORS=[["拆除","#8A4B3A"],["泥作","#7A655C"],["水電","#4A4A4A"],["冷氣","#3E6B7A"],["防水","#2F6F73"],["木","#B08820"],["油漆","#4F7A5A"],["系統櫃","#6E5A8C"],["鋁","#5B6B7C"],["燈","#A06A2C"],["玻璃","#3F7E96"],["清","#6F7D4E"],["保護","#8C8478"],["驗收","#9B3B3B"]];
+const tradeColor=m=>{const k=(m.trade||"")+" "+(m.title||"");const hit=TRADE_COLORS.find(([w])=>(m.trade||m.title||"").includes(w))||TRADE_COLORS.find(([w])=>k.includes(w));return hit?hit[1]:"#7C6F64";};
 
 function ScheduleSection({proj,upd}){
   const list=proj.milestones||[];
@@ -2514,14 +2545,17 @@ function ScheduleSection({proj,upd}){
   const [edit,setEdit]=useState(null);
   const today=todayISO();
   const clashes=list.filter(m=>isClash(m,list));
-  const first=rows[0]?.start,last=rows.reduce((a,m)=>(m.end||m.start)>a?(m.end||m.start):a,first||"");
-  const days=[];
-  if(first)for(let x=first;x<=last&&days.length<800;x=addCal(x,1))days.push(x);
-  const W=18,NAME=window.innerWidth<600?100:132;
-  /* 打開時捲到第一個未完成的工項 */
-  const scroller=useRef(null);
-  const focus=rows.find(m=>m.status!=="done")?.start;
-  useEffect(()=>{if(scroller.current&&focus)scroller.current.scrollLeft=Math.max(0,days.indexOf(focus)-3)*W;},[focus,first]);
+  const [ym,setYm]=useState(()=>focusMonth(list,todayISO()));
+  const editRef=useRef(null);
+  useEffect(()=>{if(edit)editRef.current?.scrollIntoView({block:"nearest",behavior:"smooth"});},[edit?.id]);
+  const weeks=monthWeeks(ym);
+  const moveMonth=n=>{const d=dayAt(ym+"-01");d.setMonth(d.getMonth()+n);setYm(isoOf(d).slice(0,7));};
+  const openEdit=m=>setEdit({...m,trade:m.trade||"",start:m.start||"",end:m.end||"",deps:m.deps||[]});
+  const notes=iso=>[
+    ...(proj.todos||[]).filter(t=>t.due===iso&&!t.done).map(t=>({key:"t"+t.id,text:t.text})),
+    ...(proj.timelines||[]).filter(t=>t.date===iso).map(t=>({key:"l"+t.id,text:t.title})),
+  ];
+  const undated=list.filter(m=>!m.start);
   const openTpl=()=>setTpl({start:today,picked:Object.fromEntries(WORK_TEMPLATE.map(t=>[t.k,t.days]))});
   const apply=()=>{
     if(!tpl.start)return;
@@ -2529,6 +2563,7 @@ function ScheduleSection({proj,upd}){
     if(!add.length)return;
     if(list.length&&!window.confirm("此案已有 "+list.length+" 個里程碑。新增 "+add.length+" 個工項（原有的保留）？"))return;
     upd(p=>({...p,milestones:[...(p.milestones||[]),...add]}));
+    setYm(add[0].start.slice(0,7));
     setTpl(null);
   };
   const saveEdit=()=>{
@@ -2559,25 +2594,40 @@ function ScheduleSection({proj,upd}){
       <span style={{flex:1}}>⚠ {clashes.length} 個工項在前置完成前就開工：{clashes.map(m=>m.title).join("、")}</span>
       <button className="add-btn" onClick={()=>upd(p=>({...p,milestones:shiftClashes(p.milestones||[])}))}>順延</button>
     </div>}
-    {rows.length===0?<Empty text="尚無有日期的工項"/>:
-    <div ref={scroller} style={{overflowX:"auto"}}>
-      <div style={{width:NAME+days.length*W}}>
-        <div style={{display:"flex",marginLeft:NAME,height:22}}>
-          {days.map((d,i)=><div key={d} style={{...mono,width:W,flexShrink:0,whiteSpace:"nowrap",fontSize:".55rem"}}>{(i===0||dayAt(d).getDay()===1)?Number(d.slice(5,7))+"/"+Number(d.slice(8)):""}</div>)}
-        </div>
-        {rows.map(m=>{
-          const off=days.indexOf(m.start),span=Math.max(1,days.indexOf(m.end||m.start)-off+1),bad=isClash(m,list);
-          return(<div key={m.id} data-gantt={m.title} onClick={()=>setEdit({...m,trade:m.trade||"",end:m.end||"",deps:m.deps||[]})} style={{display:"flex",height:28,cursor:"pointer",borderTop:"1px solid var(--b1)"}}>
-            <div style={{width:NAME,flexShrink:0,position:"sticky",left:0,zIndex:1,background:"var(--sf)",fontSize:".76rem",lineHeight:"28px",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",paddingRight:6,color:bad?"var(--red)":"inherit"}}>{m.title}</div>
-            <div style={{position:"relative",width:days.length*W}}>
-              {days.map((d,i)=>(!isWorkday(d)||d===today)&&<div key={d} style={{position:"absolute",left:i*W,width:W,top:0,bottom:0,background:d===today?"var(--brass-lt)":"var(--sf3)",opacity:.7}}/>)}
-              <div title={fmtD(m.start)+" → "+fmtD(m.end||m.start)} style={{position:"absolute",left:off*W+1,width:span*W-2,top:7,height:14,borderRadius:4,background:bad?"var(--red)":MSS[m.status]?.dot||"#C5B8A5"}}/>
-            </div>
-          </div>);
-        })}
+    <div style={{display:"flex",alignItems:"center",gap:".5rem",marginBottom:".6rem"}}>
+      <button className="filt-btn" onClick={()=>moveMonth(-1)}>‹</button>
+      <span style={{fontWeight:700,fontSize:"1.05rem",minWidth:110,textAlign:"center"}}>{Number(ym.slice(0,4))}年{Number(ym.slice(5))}月</span>
+      <button className="filt-btn" onClick={()=>moveMonth(1)}>›</button>
+      <button className="filt-btn" style={{marginLeft:"auto"}} onClick={()=>setYm(today.slice(0,7))}>本月</button>
+    </div>
+    <div style={{margin:"0 -.6rem"}}>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",textAlign:"center"}}>
+        {WDAYS.map((w,i)=><div key={w} style={{...mono,color:i===0?"var(--red)":i===6?"#3A6EA5":"var(--t3)",padding:".2rem 0"}}>週{w}</div>)}
       </div>
+      {weeks.map(week=>{
+        const bars=weekBars(week,rows),lanes=bars.reduce((n,b)=>Math.max(n,b.lane+1),0);
+        return(<div key={week[0]} style={{borderTop:"1px solid var(--b1)",paddingBottom:4,minHeight:74}}>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",textAlign:"center"}}>
+            {week.map((d,i)=>{const lunar=solarToLunar(d),out=d.slice(0,7)!==ym,holiday=TW_HOLIDAYS[d];return(<div key={d} style={{opacity:out?.35:1,background:d===today?"var(--brass-lt)":"transparent",padding:".15rem 0",lineHeight:1.25}}>
+              <div style={{fontSize:".86rem",color:holiday||i===0?"var(--red)":i===6?"#3A6EA5":"inherit"}}>{Number(d.slice(8))}</div>
+              <div style={{...mono,fontSize:".55rem",whiteSpace:"nowrap",overflow:"hidden",color:holiday?"var(--red)":"var(--t4)"}}>{holiday||(lunar?(lunar.isFirst?lunar.m+"月":lunar.d):"")}</div>
+            </div>);})}
+          </div>
+          {lanes>0&&<div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",gridAutoRows:"20px",rowGap:2}}>
+            {bars.map(({m,col,span,lane})=>{const bad=isClash(m,list);return(<div key={m.id} data-gantt={m.title} title={m.title+"　"+fmtD(m.start)+" → "+fmtD(m.end||m.start)} onClick={()=>openEdit(m)}
+              style={{gridColumn:(col+1)+" / span "+span,gridRow:lane+1,margin:"0 1px",borderRadius:4,background:tradeColor(m),color:"#fff",fontSize:".68rem",fontWeight:600,lineHeight:"20px",textAlign:"center",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",padding:"0 3px",cursor:"pointer",opacity:m.status==="done"?.78:1,boxShadow:bad?"0 0 0 2px var(--red) inset":"none"}}>{bad?"⚠ ":""}{m.title}</div>);})}
+          </div>}
+          <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",alignItems:"start"}}>
+            {week.map(d=><div key={d} style={{minWidth:0}}>{notes(d).map(n=><div key={n.key} title={n.text} style={{margin:"2px 1px 0",borderRadius:4,background:"var(--sf3)",color:"var(--t2)",fontSize:".62rem",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",padding:"0 3px"}}>{n.text}</div>)}</div>)}
+          </div>
+        </div>);
+      })}
+    </div>
+    {undated.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:".3rem",alignItems:"center",marginTop:".6rem"}}>
+      <span style={mono}>未排日期</span>
+      {undated.map(m=><button key={m.id} className="filt-btn" onClick={()=>openEdit(m)}>{m.title}</button>)}
     </div>}
-    {edit&&<div className="ms-edit-panel" style={{marginTop:".8rem"}}>
+    {edit&&<div ref={editRef} className="ms-edit-panel" style={{marginTop:".8rem"}}>
       <div className="ms-edit-grid">
         <div className="ef"><label>工項名稱</label><input value={edit.title} onChange={e=>setEdit(f=>({...f,title:e.target.value}))}/></div>
         <div className="ef"><label>工種</label><input value={edit.trade} onChange={e=>setEdit(f=>({...f,trade:e.target.value}))}/></div>
