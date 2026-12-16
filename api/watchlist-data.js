@@ -1,7 +1,10 @@
+import { requireUser } from './_auth.js';
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Cache-Control', 's-maxage=120, stale-while-revalidate=30');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') return res.status(200).end();
+  if (!(await requireUser(req, res))) return;
 
   const { symbols } = req.query;
   if (!symbols) return res.status(400).json({ ok: false, error: '缺少 symbols 參數' });

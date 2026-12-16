@@ -33,6 +33,25 @@ async function authToken(){
   const {data}=await sbAuth.auth.getSession();
   return data&&data.session?data.session.access_token:null;
 }
+/* 整庫匯出（不含 test: 測試列），下載成 JSON 備份 */
+async function exportAll(){
+  try{
+    await Sync.flushAll();
+    const tok=await authToken();if(!tok)throw new Error("尚未登入");
+    const rows=[];
+    for(let off=0;;off+=20){
+      const r=await fetch(`${SURL}/rest/v1/studio_data?select=id,data,updated_at&id=not.like.test:*&order=id&limit=20&offset=${off}`,{headers:{apikey:SKEY,Authorization:`Bearer ${tok}`}});
+      if(!r.ok)throw new Error("HTTP "+r.status);
+      const page=await r.json();rows.push(...page);
+      if(page.length<20)break;
+    }
+    const url=URL.createObjectURL(new Blob([JSON.stringify({exportedAt:new Date().toISOString(),count:rows.length,rows})],{type:"application/json"}));
+    const a=document.createElement("a"),d=new Date(),p=n=>String(n).padStart(2,"0");
+    a.href=url;a.download=`yc-backup-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    alert("已匯出 "+rows.length+" 列");
+  }catch(e){alert("匯出失敗："+e.message);}
+}
 async function signOutAndReload(){
   try{await Sync.flushAll();}catch(e){}
   try{Object.keys(localStorage).filter(k=>k.startsWith("ys-lost-")||k.startsWith("ys-pending-")).forEach(k=>localStorage.removeItem(k));}catch(e){}
@@ -3292,6 +3311,7 @@ function App(){
         <span className="hdr-date">{dateParts}</span>
         {typeof Notification!=="undefined"&&Notification.permission!=="granted"&&<button className="hdr-btn" style={{background:"var(--acc)",color:"var(--dark)",border:"none"}} onClick={async()=>{await Notification.requestPermission();if(data)requestAndCheckNotifications(data);}}>🔔 開啟通知</button>}
         <button className="hdr-btn" onClick={()=>{if(showToday||showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived){setShowToday(false);setShowAllCal(false);setShowAllTodos(false);setShowAllMats(false);setShowTools(false);setShowCaseOverview(false);setShowArchived(false);}else{setShowAllCal(true);}setSbOpen(false);}}>{showToday||showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived?"返回案件":"行事曆"}</button>
+        <button className="hdr-btn" onClick={exportAll}>匯出全部</button>
         <button className="hdr-btn" onClick={signOutAndReload}>登出</button>
       </div>
     </header>

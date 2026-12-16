@@ -239,6 +239,26 @@ table.port-tbl tr:hover td{background:rgba(255,255,255,.025)}
   .inst-summary{grid-template-columns:repeat(3,1fr)}
 }
 </style>
+<script src="https://unpkg.com/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script>
+/* /api/* 需要登入：沿用首頁的登入狀態，自動帶 token */
+(function(){
+  const sb=window.supabase.createClient("https://hrxyylqngkubruivwsdm.supabase.co","sb_publishable_-ShQ0-R3viUcSxjy0o-oeA_GnPuB8_O",{auth:{persistSession:true,autoRefreshToken:true}});
+  const raw=window.fetch.bind(window);
+  window.fetch=async function(url,opt={}){
+    if(typeof url!=="string"||!url.startsWith("/api/"))return raw(url,opt);
+    const {data}=await sb.auth.getSession(),tok=data&&data.session&&data.session.access_token;
+    const r=await raw(url,{...opt,headers:{...(opt.headers||{}),...(tok?{Authorization:"Bearer "+tok}:{})}});
+    if(r.status===401&&!document.getElementById("need-login")){
+      const d=document.createElement("div");d.id="need-login";
+      d.style.cssText="position:fixed;left:0;right:0;top:0;z-index:9999;padding:10px;text-align:center;background:#8B6020;color:#fff";
+      d.innerHTML='需要登入才能讀資料：<a href="/" style="color:#fff">先到首頁登入</a>，再回來重新整理';
+      document.body.appendChild(d);
+    }
+    return r;
+  };
+})();
+</script>
 </head>
 <body>
 <div class="app">

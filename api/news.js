@@ -1,3 +1,4 @@
+import { requireUser } from './_auth.js';
 function extractTag(xml, name) {
   const cd = new RegExp(`<${name}[^>]*><!\\[CDATA\\[([\\s\\S]*?)\\]\\]><\\/${name}>`, 'i').exec(xml);
   if (cd) return cd[1].trim();
@@ -69,8 +70,10 @@ const CATEGORIES = {
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=120');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') return res.status(200).end();
+  if (!(await requireUser(req, res))) return;
 
   const result = {};
 
