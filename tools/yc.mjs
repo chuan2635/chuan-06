@@ -21,7 +21,7 @@ import crypto from 'node:crypto';
 const SURL = process.env.YC_SURL || 'https://hrxyylqngkubruivwsdm.supabase.co';
 const SKEY = 'sb_publishable_-ShQ0-R3viUcSxjy0o-oeA_GnPuB8_O'; // 公開金鑰
 const ENV_FILE = process.env.YC_ENV || path.join(os.homedir(), '.yc-studio', 'ai.env');
-const DEFAULT_BACKUP = 'H:/我的雲端硬碟/Claude ai/室內設計公司/07_工程管理系統/備份';
+const DEFAULT_BACKUP = 'H:/我的雲端硬碟/Claude ai/室內設計公司/02_公司AI工具/01_工程管理系統/備份';
 const MONEY_KEY = /amt|amount|price|cost|fee|budget|profit|margin|quote|pay|金額|單價|成本|毛利|報價/i;
 const MONEY_LIST = /^(finances|extras)$/;
 
