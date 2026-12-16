@@ -150,11 +150,11 @@ const Sync=(()=>{
     }
     return {get,peek,isRef,externalize,upload,hydrate};
   })();
-  const extract=(d,key)=>key==="meta"?{materialLibrary:d.materialLibrary||[],hardwareLibrary:d.hardwareLibrary||[]}:d.projects.find(p=>pk(p.id)===key);
+  const extract=(d,key)=>key==="meta"?{materialLibrary:d.materialLibrary||[],hardwareLibrary:d.hardwareLibrary||[],vendors:d.vendors||[]}:d.projects.find(p=>pk(p.id)===key);
   const ordOf=p=>{const r=rows.get(pk(p.id));return r?r.ord:Infinity;};
   const sortP=d=>({...d,projects:[...d.projects].sort((a,b)=>(ordOf(a)-ordOf(b))||0)});
   function put(d,key,val){
-    if(key==="meta")return {...d,materialLibrary:(val&&val.materialLibrary)||[],hardwareLibrary:(val&&val.hardwareLibrary)||[]};
+    if(key==="meta")return {...d,materialLibrary:(val&&val.materialLibrary)||[],hardwareLibrary:(val&&val.hardwareLibrary)||[],vendors:(val&&val.vendors)||[]};
     const has=d.projects.some(p=>pk(p.id)===key);
     let projects;
     if(val===undefined)projects=d.projects.filter(p=>pk(p.id)!==key);
@@ -164,7 +164,7 @@ const Sync=(()=>{
   }
   function diffKeys(prev,next){
     const keys=[];
-    if(prev.materialLibrary!==next.materialLibrary||prev.hardwareLibrary!==next.hardwareLibrary)keys.push("meta");
+    if(prev.materialLibrary!==next.materialLibrary||prev.hardwareLibrary!==next.hardwareLibrary||prev.vendors!==next.vendors)keys.push("meta");
     const pm=new Map(prev.projects.map(p=>[p.id,p]));
     for(const p of next.projects){if(pm.get(p.id)!==p)keys.push(pk(p.id));pm.delete(p.id);}
     for(const id of pm.keys())keys.push(pk(id));
@@ -256,8 +256,8 @@ const Sync=(()=>{
     const [m,ps]=await Promise.all([sb(`?id=eq.${enc(NS+"meta")}&select=id,data`),sb(`?id=like.${enc(NS+"proj:")}*&select=id,data`)]);
     if(!m.length&&!ps.length)return null;
     rows.clear();
-    let lib={materialLibrary:[],hardwareLibrary:[]};
-    if(m.length){const r=m[0].data;rows.set("meta",{rev:r._rev,ord:0});lib={materialLibrary:(r.v&&r.v.materialLibrary)||[],hardwareLibrary:(r.v&&r.v.hardwareLibrary)||[]};}
+    let lib={materialLibrary:[],hardwareLibrary:[],vendors:[]};
+    if(m.length){const r=m[0].data;rows.set("meta",{rev:r._rev,ord:0});lib={materialLibrary:(r.v&&r.v.materialLibrary)||[],hardwareLibrary:(r.v&&r.v.hardwareLibrary)||[],vendors:(r.v&&r.v.vendors)||[]};}
     const projects=[];
     for(const r of ps){
       const key=r.id.slice(NS.length),dt=r.data;
@@ -369,10 +369,10 @@ function solarToLunar(dateStr){
   return best;
 }
 
-function exportCSV(proj){
+function exportCSV(proj,vendors){
   const BOM="\uFEFF";
   const h=["類型","項目名稱","分類","金額(NT$)","狀態","日期","備註"];
-  const rows=proj.finances.map(f=>[f.type==="income"?"收款":"支出",f.name,f.cat||"",f.amt,f.status==="paid"?"已完成":"待處理",f.date,f.note||""]);
+  const rows=[...proj.finances,...vendorFinances(proj,vendors)].map(f=>[f.type==="income"?"收款":"支出",f.name,f.cat||"",f.amt,f.status==="paid"?"已完成":"待處理",f.date,f.note||""]);
   const csv=BOM+[h,...rows].map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(",")).join("\n");
   const a=document.createElement("a");a.href="data:text/csv;charset=utf-8,"+encodeURIComponent(csv);a.download=`${proj.name}_財務_${todayISO()}.csv`;a.click();
 }
@@ -1650,14 +1650,14 @@ function PendingTab({proj,upd,openModal}){
   </>);
 }
 
-function FinanceTab({proj,upd,openModal}){
+function FinanceTab({proj,upd,openModal,vendors}){
   const [sub,setSub]=useState("income");
   const [editingContract,setEditingContract]=useState(false);
   const [contractInput,setContractInput]=useState("");
   const togSt=id=>upd(p=>({...p,finances:p.finances.map(f=>f.id===id?{...f,status:f.status==="paid"?"unpaid":"paid"}:f)}));
   const delFin=id=>upd(p=>({...p,finances:p.finances.filter(f=>f.id!==id)}));
   const delEx=id=>upd(p=>({...p,extras:p.extras.filter(e=>e.id!==id)}));
-  const inc=(proj.finances||[]).filter(f=>f.type==="income"),exp=(proj.finances||[]).filter(f=>f.type==="expense");
+  const inc=(proj.finances||[]).filter(f=>f.type==="income"),exp=[...(proj.finances||[]).filter(f=>f.type==="expense"),...vendorFinances(proj,vendors)];
   const contractAmt=Number(proj.contractAmt||0);
   const totalInvoiced=inc.reduce((a,f)=>a+Number(f.amt),0);
   const collected=inc.filter(f=>f.status==="paid").reduce((a,f)=>a+Number(f.amt),0);
@@ -1676,12 +1676,12 @@ function FinanceTab({proj,upd,openModal}){
     const unpaid=items.filter(f=>f.status!=="paid");
     const paid=items.filter(f=>f.status==="paid");
     const row=f=>(<div key={f.id} className="fin-item">
-      <div className="fin-info"><div className="fin-name">{f.name}</div><div className="fin-date">{fmtD(f.date)}{f.cat?` · ${f.cat}`:""}{f.note?` · ${f.note}`:""}</div></div>
+      <div className="fin-info"><div className="fin-name">{f.name}</div><div className="fin-date">{f.date?fmtD(f.date):"尚未付款"}{f.cat?` · ${f.cat}`:""}{f.note?` · ${f.note}`:""}</div></div>
       <div className="fin-r">
         <div className={`fin-amt ${type==="income"?"fin-in":"fin-ex"}`}>{type==="income"?"+":"-"} NT${fmtN(f.amt)}</div>
-        <button className="fin-st" onClick={()=>togSt(f.id)}>{f.status==="paid"?"已完成":"待處理"}</button>
+        <button className="fin-st" disabled={f.vendor} title={f.vendor?"到「工班驗收」分頁修改":""} onClick={()=>togSt(f.id)}>{f.status==="paid"?"已完成":"待處理"}</button>
       </div>
-      <DelX onClick={()=>delFin(f.id)}/>
+      {!f.vendor&&<DelX onClick={()=>delFin(f.id)}/>}
     </div>);
     return items.length===0?(<Empty text={type==="income"?"尚無收款項目":"尚無支出記錄"}/>):(<>
       {unpaid.map(row)}
@@ -1808,7 +1808,7 @@ function FinanceTab({proj,upd,openModal}){
         <button className={`fin-tab${sub==="expense"?" on":""}`} onClick={()=>setSub("expense")}>支出項目</button>
         <button className={`fin-tab${sub==="extras"?" on":""}`} onClick={()=>setSub("extras")}>追加單</button>
       </div>
-      <button className="csv-btn" onClick={()=>exportCSV(proj)}>↓ CSV</button>
+      <button className="csv-btn" onClick={()=>exportCSV(proj,vendors)}>↓ CSV</button>
     </div>
     {sub==="income"&&<>
       <div style={{display:"flex",justifyContent:"flex-end",marginBottom:".75rem"}}><button className="add-btn" onClick={()=>openModal("finIncome")}>＋ 新增</button></div>
@@ -2223,16 +2223,16 @@ function AllTodosView({data,upd,initialFilter}){
 }
 
 function MobileNav({tab,setTab}){
-  const items=[{id:"overview",l:"概覽",icon:"⊞"},{id:"progress",l:"進度",icon:"◈"},{id:"timeline",l:"活動",icon:"≡"},{id:"finance",l:"財務",icon:"◇"},{id:"warranty",l:"保固",icon:"◎"},{id:"cal",l:"行事曆",icon:"▦"}];
+  const items=[{id:"overview",l:"概覽",icon:"⊞"},{id:"progress",l:"進度",icon:"◈"},{id:"timeline",l:"活動",icon:"≡"},{id:"crew",l:"工班",icon:"✓"},{id:"finance",l:"財務",icon:"◇"},{id:"warranty",l:"保固",icon:"◎"},{id:"cal",l:"行事曆",icon:"▦"}];
   return(<nav className="mobile-nav">{items.map(it=>(<button key={it.id} className={`mn-btn${tab===it.id?" on":""}`} onClick={()=>setTab(it.id)}>
     <span className="mn-icon">{it.icon}</span>
     <span className="mn-label">{it.l}</span>
   </button>))}</nav>);
 }
 
-function ProjectPanel({proj,tab,setTab,upd,openModal,calYM,setCalYM,setShowAllTodos,setShowAllCal,setArchiveTarget,data,updGlobal}){
+function ProjectPanel({proj,tab,setTab,upd,openModal,calYM,setCalYM,setShowAllTodos,setShowAllCal,setArchiveTarget,data,updGlobal,openVendors}){
   const pendCount=(proj.pendings||[]).filter(pd=>pd.status==="urgent"||pd.status==="pending").length;
-  const TABS=[{id:"overview",l:"概覽"},{id:"progress",l:"工程進度"},{id:"timeline",l:"活動日誌"},{id:"finance",l:"財務"},{id:"warranty",l:"保固"},{id:"materials",l:"材質表"},{id:"hardware",l:"五金表"},{id:"cal",l:"行事曆"}];
+  const TABS=[{id:"overview",l:"概覽"},{id:"progress",l:"工程進度"},{id:"timeline",l:"活動日誌"},{id:"crew",l:"工班驗收"},{id:"finance",l:"財務"},{id:"warranty",l:"保固"},{id:"materials",l:"材質表"},{id:"hardware",l:"五金表"},{id:"cal",l:"行事曆"}];
   return(<>
     {proj.archived&&<div className="archived-banner">
       <div><span className="archived-badge">已歸檔</span> <span className="archived-banner-txt">此案件已歸檔{proj.archivedAt?` · ${fmtD(proj.archivedAt)}`:""}</span></div>
@@ -2253,9 +2253,10 @@ function ProjectPanel({proj,tab,setTab,upd,openModal,calYM,setCalYM,setShowAllTo
     </div>
     <div className="tabs">{TABS.map(t=><button key={t.id} className={`tab-btn${tab===t.id?" on":""}`} onClick={()=>setTab(t.id)}>{t.l}</button>)}</div>
     {tab==="overview"&&<OverviewTab proj={proj} upd={upd} openModal={openModal} setTab={setTab}/>}
-    {tab==="progress"&&<ProgressTab proj={proj} upd={upd}/>}
+    {tab==="progress"&&<ProgressTab proj={proj} upd={upd} vendors={data.vendors||[]}/>}
+    {tab==="crew"&&<CrewTab key={proj.id} proj={proj} upd={upd} vendors={data.vendors||[]} openVendors={openVendors}/>}
     {tab==="timeline"&&<ActivityLogTab proj={proj} upd={upd} openModal={openModal}/>}
-    {tab==="finance"&&<FinanceTab proj={proj} upd={upd} openModal={openModal}/>}
+    {tab==="finance"&&<FinanceTab proj={proj} upd={upd} openModal={openModal} vendors={data.vendors||[]}/>}
     {tab==="warranty"&&<WarrantyTab key={proj.id} proj={proj} upd={upd}/>}
     {tab==="materials"&&<MaterialsTab proj={proj} upd={upd} data={data} updGlobal={updGlobal}/>}
     {tab==="hardware"&&<HardwareTab proj={proj} upd={upd} data={data} updGlobal={updGlobal}/>}
@@ -2534,7 +2535,7 @@ function focusMonth(list,today){
 const TRADE_COLORS=[["拆除","#8A4B3A"],["泥作","#7A655C"],["水電","#4A4A4A"],["冷氣","#3E6B7A"],["防水","#2F6F73"],["木","#B08820"],["油漆","#4F7A5A"],["系統櫃","#6E5A8C"],["鋁","#5B6B7C"],["燈","#A06A2C"],["玻璃","#3F7E96"],["清","#6F7D4E"],["保護","#8C8478"],["驗收","#9B3B3B"]];
 const tradeColor=m=>{const k=(m.trade||"")+" "+(m.title||"");const hit=TRADE_COLORS.find(([w])=>(m.trade||m.title||"").includes(w))||TRADE_COLORS.find(([w])=>k.includes(w));return hit?hit[1]:"#7C6F64";};
 
-function ScheduleSection({proj,upd}){
+function ScheduleSection({proj,upd,vendors}){
   const list=proj.milestones||[];
   const rows=list.filter(m=>m.start).slice().sort((a,b)=>a.start.localeCompare(b.start));
   const [tpl,setTpl]=useState(null);
@@ -2563,11 +2564,11 @@ function ScheduleSection({proj,upd}){
     setTpl(null);
   };
   const saveEdit=()=>{
-    const {id,title,trade,start,end,status,deps}=edit;
+    const {id,title,trade,start,end,status,deps,vendorId}=edit;
     if(!title.trim())return;
     if(start&&end&&end<start){window.alert("結束日期早於開始日期");return;}
     if(makesLoop(list,id,deps)){window.alert("前置工項繞成一圈了，請取消其中一個");return;}
-    upd(p=>({...p,milestones:p.milestones.map(m=>m.id===id?{...m,title,trade,start,end,status,deps}:m)}));
+    upd(p=>({...p,milestones:p.milestones.map(m=>m.id===id?{...m,title,trade,start,end,status,deps,vendorId:vendorId||""}:m)}));
     setEdit(null);
   };
   const mono={fontFamily:"'DM Mono',monospace",fontSize:".62rem",color:"var(--t3)"};
@@ -2610,8 +2611,8 @@ function ScheduleSection({proj,upd}){
             </div>);})}
           </div>
           {lanes>0&&<div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",gridAutoRows:"20px",rowGap:2}}>
-            {bars.map(({m,col,span,lane})=>{const bad=isClash(m,list);return(<div key={m.id} data-gantt={m.title} title={m.title+"　"+fmtD(m.start)+" → "+fmtD(m.end||m.start)} onClick={()=>openEdit(m)}
-              style={{gridColumn:(col+1)+" / span "+span,gridRow:lane+1,margin:"0 1px",borderRadius:4,background:tradeColor(m),color:"#fff",fontSize:".68rem",fontWeight:600,lineHeight:"20px",textAlign:"center",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",padding:"0 3px",cursor:"pointer",opacity:m.status==="done"?.78:1,boxShadow:bad?"0 0 0 2px var(--red) inset":"none"}}>{bad?"⚠ ":""}{m.title}</div>);})}
+            {bars.map(({m,col,span,lane})=>{const bad=isClash(m,list);return(<div key={m.id} data-gantt={m.title} title={m.title+"　"+vendorLabel(vendors,m.vendorId)+"　"+fmtD(m.start)+" → "+fmtD(m.end||m.start)} onClick={()=>openEdit(m)}
+              style={{gridColumn:(col+1)+" / span "+span,gridRow:lane+1,margin:"0 1px",borderRadius:4,background:tradeColor(m),color:"#fff",fontSize:".68rem",fontWeight:600,lineHeight:"20px",textAlign:"center",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",padding:"0 3px",cursor:"pointer",opacity:m.status==="done"?.78:1,boxShadow:bad?"0 0 0 2px var(--red) inset":"none"}}>{bad?"⚠ ":""}{m.title}{m.vendorId?"・"+vendorLabel(vendors,m.vendorId):""}</div>);})}
           </div>}
           <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",alignItems:"start"}}>
             {week.map(d=><div key={d} style={{minWidth:0}}>{notes(d).map(n=><div key={n.key} title={n.text} style={{margin:"2px 1px 0",borderRadius:4,background:"var(--sf3)",color:"var(--t2)",fontSize:".62rem",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",padding:"0 3px"}}>{n.text}</div>)}</div>)}
@@ -2627,6 +2628,7 @@ function ScheduleSection({proj,upd}){
       <div className="ms-edit-grid">
         <div className="ef"><label>工項名稱</label><input value={edit.title} onChange={e=>setEdit(f=>({...f,title:e.target.value}))}/></div>
         <div className="ef"><label>工種</label><input value={edit.trade} onChange={e=>setEdit(f=>({...f,trade:e.target.value}))}/></div>
+        <div className="ef"><label>工班</label><select value={edit.vendorId||""} onChange={e=>setEdit(f=>({...f,vendorId:e.target.value}))}><option value="">未指定</option>{(vendors||[]).map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></div>
         <div className="ef"><label>開始日期</label><input type="date" value={edit.start||""} onChange={e=>setEdit(f=>({...f,start:e.target.value}))}/></div>
         <div className="ef"><label>結束日期</label><input type="date" value={edit.end} onChange={e=>setEdit(f=>({...f,end:e.target.value}))}/></div>
         <div className="ef"><label>狀態</label><select value={edit.status} onChange={e=>setEdit(f=>({...f,status:e.target.value}))}>{Object.entries(MSS).map(([k,v])=><option key={k} value={k}>{v.l}</option>)}</select></div>
@@ -2700,7 +2702,345 @@ function WarrantyAlerts({projects,selectProj}){
   </div>);
 }
 
-function ProgressTab({proj,upd}){
+/* CREW-LOGIC-START */
+/* 工序驗收清單（老闆 2026-12-17 審過的草稿），每案展開後可增刪 */
+const CHECKLISTS={
+  protect:["電梯、梯廳、公共走道有保護","大門、窗框、保留的地板與設備有包覆","管委會施工申請、保證金、公告完成"],
+  demo:["拆除範圍與圖面一致，保留項目沒被拆","水源、電源、瓦斯已關閉或封口","排水孔有封堵，沒掉碎石","廢棄物清運完畢","敲除後的漏水、裂縫、鋼筋外露已拍照回報"],
+  rough:["隔間位置、尺寸與圖面一致","牆面垂直、平整","門框安裝水平、垂直","開口尺寸符合門窗與設備需求"],
+  mep:["插座、開關、燈位、出水口位置與高度符合圖面","冷熱水管試壓，無滲漏","排水試水順暢","迴路有標示，專用迴路到位","封牆前管線全部拍照存檔"],
+  ac:["室內外機位置與圖面一致","冷媒管保壓測試通過","排水管洩水坡度正確，試水不回流","維修孔位置已確認"],
+  water:["浴室、陽台塗佈範圍與高度足夠","管口、牆角加強處理","試水 48 小時以上，樓下無滲漏（拍照記時間）"],
+  tile:["磚材型號、色號、鋪法與設計一致","敲擊無明顯空心","縫寬一致、填縫完整","洩水坡度向排水孔，試水無積水","無缺角、破裂"],
+  wood:["尺寸、造型與圖面一致","板材符合指定（綠建材、低甲醛）","天花、壁板水平垂直，接縫有處理","維修孔、燈孔、插座開孔位置正確","門片、抽屜開關順"],
+  paint:["色號正確","牆面無裂縫、波浪、粗顆粒（側光檢查）","邊線收得直，無流痕、漏刷","五金、地板、玻璃沒沾漆"],
+  cab:["尺寸、板色、五金型號與圖面一致","水平垂直，門縫一致","門片、抽屜、滑軌開關順","廚具：水槽無漏水、爐具與抽油煙機運作"],
+  alu:["尺寸、框色、玻璃規格正確","開關、滑動順，五金牢固","框與牆填縫完整","燈具型號、色溫正確，開關迴路對應正確"],
+  bath:["衛浴設備安裝牢固，出水、排水正常無漏","排風扇運作","廚具設備試運轉正常"],
+  floor:["花色、鋪向正確","踩踏無異音、無翹起","收邊、踢腳板完整","表面無刮傷"],
+  glass:["尺寸、厚度、強化規格正確","無刮傷、缺角","固定牢固，收邊矽利康平整"],
+  clean:["櫃內、抽屜、窗溝、玻璃清潔","膠痕、漆點、保護膜清除"],
+  curtain:["布料、色號、開合方式正確","長度合適，軌道順、固定牢"],
+  wrap:["之前各工序缺失全部修完","矽利康、收邊、五金補齊"],
+  accept:["合約與追加減項目逐項完成","全屋水、電、冷氣、門窗試運轉","鑰匙、保固資料、設備說明書交付","缺失修完才請尾款（5%）；驗收日起保固 1 年"],
+};
+const checklistFor=m=>{
+  const t=WORK_TEMPLATE.find(w=>w.title===m.title||w.title===m.trade);
+  return t?CHECKLISTS[t.k]||[]:[];
+};
+const isFinalAccept=m=>m.title==="屋主驗收"||m.trade==="屋主驗收";
+const openDefects=m=>(m.defects||[]).filter(d=>!d.fixed);
+/* 付款鎖：該工班在本案的工序全部驗收通過、缺失全修完才放行 */
+function vendorGate(proj,vendorId){
+  const ms=(proj.milestones||[]).filter(m=>m.vendorId===vendorId);
+  if(!ms.length)return["進度表上還沒有指派給這個工班的工序"];
+  return ms.flatMap(m=>[
+    ...(m.passed?[]:["「"+m.title+"」未驗收通過"]),
+    ...(openDefects(m).length?["「"+m.title+"」有 "+openDefects(m).length+" 項缺失未修完"]:[]),
+  ]);
+}
+function jobTotals(j){
+  const sum=a=>(a||[]).reduce((n,x)=>n+Number(x.amt||0),0);
+  const total=Number(j.price||0)+sum(j.adds),paid=sum(j.pays);
+  return{total,paid,unpaid:total-paid};
+}
+const vendorLabel=(vendors,id)=>{const v=(vendors||[]).find(x=>x.id===id);return v?v.name:id?"（已刪除的工班）":"";};
+/* 工班付款帶入財務支出：已付逐筆列出，未付列一筆 */
+function vendorFinances(proj,vendors){
+  return(proj.vendorJobs||[]).flatMap(j=>{
+    const name=vendorLabel(vendors,j.vendorId),t=jobTotals(j);
+    const rows=(j.pays||[]).map(p=>({id:"v-"+p.id,type:"expense",name:"工班款 "+name,amt:Number(p.amt||0),status:"paid",date:p.date,cat:"工班款",note:[p.note,p.exception?"例外付款："+p.exception:""].filter(Boolean).join(" · "),vendor:true}));
+    if(t.unpaid>0)rows.push({id:"v-un-"+j.id,type:"expense",name:"工班款 "+name+"（未付）",amt:t.unpaid,status:"unpaid",date:"",cat:"工班款",note:"",vendor:true});
+    return rows;
+  });
+}
+/* 3 個工作天內要進場（含今天開工） */
+function upcomingEntries(projects,today,days){
+  let limit=today;
+  for(let i=0;i<days;i++)limit=nextWorkday(limit);
+  return projects.filter(p=>!p.archived).flatMap(p=>(p.milestones||[])
+    .filter(m=>m.start&&m.start>=today&&m.start<=limit&&m.status==="pending"&&!m.passed&&!isFinalAccept(m))
+    .map(m=>({p,m}))).sort((a,b)=>a.m.start.localeCompare(b.m.start));
+}
+const shortDay=iso=>Number(iso.slice(5,7))+"/"+Number(iso.slice(8,10))+"("+WDAYS[dayAt(iso).getDay()]+")";
+const siteLines=p=>{
+  const s=p.site||{};
+  return[["地址",p.loc],["停車",s.parking],["門禁/鑰匙",s.access],["可施工時間",s.hours],["社區注意事項",s.rules]]
+    .filter(([,v])=>v&&String(v).trim()).map(([k,v])=>k+"："+String(v).trim());
+};
+function entryMessage(p,m,vendorName){
+  const end=m.end||m.start;
+  const when=!m.start?"進場日期再跟您確認":"預計 "+shortDay(m.start)+"進場，工期 "+workdaysBetween(m.start,end)+" 個工作天"+(end!==m.start?"（到 "+shortDay(end)+"）":"");
+  return[(vendorName||"師傅")+"您好，","【"+p.name+"】"+m.title+when+"。",...siteLines(p),"麻煩回覆確認是否可以，謝謝。"].join("\n");
+}
+function defectMessage(p,m,vendorName){
+  return[(vendorName||"師傅")+"您好，","【"+p.name+"】"+m.title+"驗收有以下項目要麻煩修補：",...openDefects(m).map((d,i)=>(i+1)+". "+d.text),...siteLines(p),"方便安排哪天處理？謝謝。"].join("\n");
+}
+/* CREW-LOGIC-END */
+
+const monoS={fontFamily:"'DM Mono',monospace",fontSize:".62rem",color:"var(--t3)"};
+const inputS={fontSize:16,border:"1px solid var(--b2)",borderRadius:6,padding:".35rem .5rem",background:"var(--sf2)",color:"var(--t1)",minWidth:0};
+const rowS={display:"flex",gap:".4rem",alignItems:"center",flexWrap:"wrap"};
+
+/* LINE 文字：先顯示可修改，再複製／分享（系統不會自己傳） */
+function MsgModal({text,close}){
+  const [v,setV]=useState(text),[done,setDone]=useState("");
+  const copy=async()=>{
+    try{await navigator.clipboard.writeText(v);setDone("已複製，到 LINE 貼上");}
+    catch(e){setDone("這個瀏覽器不能自動複製，請長按文字全選複製");}
+  };
+  return(<div className="overlay" onClick={close}><div className="modal" onClick={e=>e.stopPropagation()}>
+    <h3>LINE 訊息</h3>
+    <textarea rows={12} value={v} onChange={e=>setV(e.target.value)}/>
+    {done&&<div style={{...monoS,marginTop:".5rem"}}>{done}</div>}
+    <div className="modal-ft">
+      <button className="btn-ghost" onClick={close}>關閉</button>
+      {typeof navigator.share==="function"&&<button className="btn-ghost" onClick={()=>navigator.share({text:v}).catch(()=>{})}>分享</button>}
+      <button className="btn-solid" onClick={copy}>複製</button>
+    </div>
+  </div></div>);
+}
+
+/* 全公司共用的工班名冊 */
+function VendorBook({data,upd,close}){
+  const vendors=data.vendors||[];
+  const blank={trade:"",name:"",phone:"",note:""};
+  const [form,setForm]=useState(blank),[eid,setEid]=useState(null);
+  const save=()=>{
+    if(!form.name.trim())return;
+    upd(d=>({...d,vendors:eid?(d.vendors||[]).map(v=>v.id===eid?{...v,...form}:v):[...(d.vendors||[]),{id:uid(),...form}]}));
+    setForm(blank);setEid(null);
+  };
+  const del=v=>{
+    const used=data.projects.filter(p=>(p.milestones||[]).some(m=>m.vendorId===v.id)||(p.vendorJobs||[]).some(j=>j.vendorId===v.id));
+    if(used.length){window.alert("「"+v.name+"」在 "+used.map(p=>p.name).join("、")+" 有工序或款項紀錄，不能刪除。");return;}
+    if(window.confirm("刪除「"+v.name+"」？"))upd(d=>({...d,vendors:(d.vendors||[]).filter(x=>x.id!==v.id)}));
+  };
+  const F=(k,l,ph)=><div className="ef"><label>{l}</label><input value={form[k]} placeholder={ph} onChange={e=>setForm(f=>({...f,[k]:e.target.value}))}/></div>;
+  return(<div className="overlay" onClick={close}><div className="modal" onClick={e=>e.stopPropagation()}>
+    <h3>工班名冊</h3>
+    {vendors.length===0&&<Empty text="還沒有工班，從下面新增"/>}
+    {vendors.slice().sort((a,b)=>(a.trade||"").localeCompare(b.trade||"")).map(v=><div key={v.id} style={{...rowS,borderTop:"1px solid var(--b1)",padding:".45rem 0"}}>
+      <div style={{flex:1,minWidth:140}}>
+        <div style={{fontSize:".9rem",fontWeight:600}}>{v.name}<span style={{...monoS,marginLeft:".4rem"}}>{v.trade}</span></div>
+        <div style={monoS}>{v.phone&&<a href={"tel:"+v.phone}>{v.phone}</a>}{v.note?" · "+v.note:""}</div>
+      </div>
+      <button className="meta-btn" onClick={()=>{setEid(v.id);setForm({trade:v.trade||"",name:v.name||"",phone:v.phone||"",note:v.note||""});}}>編輯</button>
+      <DelX onClick={()=>del(v)}/>
+    </div>)}
+    <div className="ms-edit-grid" style={{marginTop:".8rem"}}>
+      {F("name","稱呼 *","例：王師傅")}{F("trade","工種","例：水電")}{F("phone","電話","")}{F("note","備註","")}
+    </div>
+    <div className="modal-ft">
+      {eid&&<button className="btn-ghost" onClick={()=>{setEid(null);setForm(blank);}}>取消編輯</button>}
+      <button className="btn-ghost" onClick={close}>關閉</button>
+      <button className="btn-solid" onClick={save}>{eid?"儲存":"新增"}</button>
+    </div>
+  </div></div>);
+}
+
+function PhotoRow({photos,onAdd,onRemove,label}){
+  const [busy,setBusy]=useState(false),[zoom,setZoom]=useState(null);
+  const pick=async e=>{
+    const files=Array.from(e.target.files||[]);e.target.value="";
+    if(!files.length)return;
+    setBusy(true);
+    try{const out=[];for(const f of files)out.push(await compressImage(f));onAdd(out);}
+    finally{setBusy(false);}
+  };
+  return(<div style={rowS}>
+    {(photos||[]).map((s,i)=><div key={i} style={{position:"relative"}}>
+      <Pic src={s} alt={label} onClick={()=>setZoom(s)} style={{width:56,height:56,objectFit:"cover",borderRadius:6,display:"block",cursor:"pointer"}}/>
+      <button aria-label="移除照片" onClick={()=>{if(window.confirm("移除這張照片？"))onRemove(i);}} style={{position:"absolute",top:-6,right:-6,width:20,height:20,borderRadius:10,border:"none",background:"var(--dark)",color:"#fff",fontSize:11,cursor:"pointer"}}>✕</button>
+    </div>)}
+    <label className="filt-btn" style={{cursor:"pointer"}}>{busy?"壓縮中…":"📷 "+label}<input type="file" accept="image/*" multiple style={{display:"none"}} onChange={pick}/></label>
+    {zoom&&<div className="overlay" onClick={()=>setZoom(null)}><Pic src={zoom} alt={label} style={{maxWidth:"94vw",maxHeight:"90vh",borderRadius:8}}/></div>}
+  </div>);
+}
+
+/* 單一工序的驗收卡 */
+function StepCard({proj,m,vendors,upd,showMsg}){
+  const [open,setOpen]=useState(false),[item,setItem]=useState(""),[defect,setDefect]=useState("");
+  const setM=fn=>upd(p=>({...p,milestones:p.milestones.map(x=>x.id===m.id?{...x,...fn(x)}:x)}));
+  const checks=m.checks||checklistFor(m).map((text,i)=>({id:"t"+i,text,done:false}));
+  const setChecks=next=>setM(()=>({checks:next}));
+  const defects=m.defects||[],bad=openDefects(m).length;
+  const setDefects=fn=>setM(x=>({defects:fn(x.defects||[])}));
+  const setD=(id,ch)=>setDefects(list=>list.map(d=>d.id===id?{...d,...ch(d)}:d));
+  const vname=vendorLabel(vendors,m.vendorId);
+  const pass=()=>{
+    if(bad){window.alert("還有 "+bad+" 項缺失未修完，不能驗收通過。");return;}
+    const left=checks.filter(c=>!c.done).length;
+    if(left&&!window.confirm("清單還有 "+left+" 項沒打勾，仍要標為驗收通過？"))return;
+    const today=todayISO();
+    const warranty=isFinalAccept(m)&&!proj.acceptDate&&window.confirm("這是屋主總驗收。要用今天（"+fmtD(today)+"）起算 1 年保固嗎？");
+    upd(p=>({...p,...(warranty?{acceptDate:today}:{}),milestones:p.milestones.map(x=>x.id===m.id?{...x,checks,passed:today,status:"done"}:x)}));
+  };
+  const badge=m.passed?["✓ 通過 "+fmtD(m.passed),"var(--done)"]:bad?[bad+" 項缺失","var(--red)"]:["未驗收","var(--t3)"];
+  return(<div data-step={m.title} style={{borderTop:"1px solid var(--b1)",padding:".6rem 0"}}>
+    <div style={{...rowS,cursor:"pointer"}} onClick={()=>setOpen(v=>!v)}>
+      <span style={{width:8,height:8,borderRadius:4,background:tradeColor(m)}}/>
+      <span style={{flex:1,minWidth:100,fontWeight:600,fontSize:".9rem"}}>{m.title}</span>
+      <span style={monoS}>{m.start?shortDay(m.start):"未排日期"}{vname?" · "+vname:""}</span>
+      <span style={{...monoS,color:badge[1]}}>{badge[0]}</span>
+      <span style={monoS}>{open?"▲":"▼"}</span>
+    </div>
+    {open&&<div style={{paddingTop:".6rem"}}>
+      <div style={rowS}>
+        <select aria-label="工班" value={m.vendorId||""} onChange={e=>setM(()=>({vendorId:e.target.value}))} style={{...inputS,flex:1}}>
+          <option value="">指定工班…</option>
+          {vendors.map(v=><option key={v.id} value={v.id}>{v.name}{v.trade?"（"+v.trade+"）":""}</option>)}
+        </select>
+        <button className="filt-btn" onClick={()=>showMsg(entryMessage(proj,m,vname))}>進場通知文字</button>
+      </div>
+      <div style={{...monoS,margin:".8rem 0 .3rem"}}>驗收清單</div>
+      {checks.length===0&&<div style={monoS}>這個工序沒有預設清單，可自己加。</div>}
+      {checks.map(c=><div key={c.id} style={{display:"flex",gap:".5rem",alignItems:"center",padding:".2rem 0"}}>
+        <button className={"chk"+(c.done?" on":"")} onClick={()=>setChecks(checks.map(x=>x.id===c.id?{...x,done:!x.done}:x))}>{c.done?"✓":""}</button>
+        <span style={{flex:1,fontSize:".84rem"}}>{c.text}</span>
+        <DelX onClick={()=>setChecks(checks.filter(x=>x.id!==c.id))}/>
+      </div>)}
+      <div style={{...rowS,marginTop:".3rem"}}>
+        <input aria-label="新增檢查項目" value={item} onChange={e=>setItem(e.target.value)} placeholder="新增檢查項目" style={{...inputS,flex:1}}/>
+        <button className="filt-btn" onClick={()=>{if(!item.trim())return;setChecks([...checks,{id:uid(),text:item.trim(),done:false}]);setItem("");}}>加入</button>
+      </div>
+      <div style={{...monoS,margin:".8rem 0 .3rem"}}>缺失</div>
+      {defects.map(d=><div key={d.id} style={{background:"var(--sf2)",borderRadius:8,padding:".55rem",marginBottom:".4rem"}}>
+        <div style={{display:"flex",gap:".5rem",alignItems:"center"}}>
+          <button aria-label="修好了" className={"chk"+(d.fixed?" on":"")} onClick={()=>{setD(d.id,()=>({fixed:d.fixed?"":todayISO()}));if(d.fixed&&m.passed)setM(()=>({passed:""}));}}>{d.fixed?"✓":""}</button>
+          <span style={{flex:1,fontSize:".86rem",textDecoration:d.fixed?"line-through":"none"}}>{d.text}</span>
+          {d.fixed&&<span style={monoS}>{fmtD(d.fixed)} 修好</span>}
+          <DelX onClick={()=>{if(window.confirm("刪除這項缺失？"))setDefects(l=>l.filter(x=>x.id!==d.id));}}/>
+        </div>
+        <div style={{...rowS,marginTop:".4rem"}}>
+          <PhotoRow label="缺失照" photos={d.photos} onAdd={a=>setD(d.id,x=>({photos:[...(x.photos||[]),...a]}))} onRemove={i=>setD(d.id,x=>({photos:x.photos.filter((_,j)=>j!==i)}))}/>
+          <PhotoRow label="修後照" photos={d.fixPhotos} onAdd={a=>setD(d.id,x=>({fixPhotos:[...(x.fixPhotos||[]),...a]}))} onRemove={i=>setD(d.id,x=>({fixPhotos:x.fixPhotos.filter((_,j)=>j!==i)}))}/>
+        </div>
+      </div>)}
+      <div style={rowS}>
+        <input aria-label="新增缺失" value={defect} onChange={e=>setDefect(e.target.value)} placeholder="新增缺失，例：窗邊裂縫" style={{...inputS,flex:1}}/>
+        <button className="filt-btn" onClick={()=>{
+          if(!defect.trim())return;
+          if(m.passed&&!window.confirm("這個工序已驗收通過，新增缺失會改回未驗收。"))return;
+          setM(x=>({defects:[...(x.defects||[]),{id:uid(),text:defect.trim(),photos:[],fixPhotos:[],fixed:""}],passed:""}));setDefect("");
+        }}>加缺失</button>
+      </div>
+      <div style={{...rowS,marginTop:".7rem",justifyContent:"flex-end"}}>
+        {bad>0&&<button className="filt-btn" onClick={()=>showMsg(defectMessage(proj,m,vname))}>缺失修繕文字</button>}
+        {m.passed
+          ?<button className="btn-ghost" onClick={()=>{if(window.confirm("取消驗收通過？"))setM(()=>({passed:""}));}}>取消通過</button>
+          :<button className="btn-solid" onClick={pass}>驗收通過</button>}
+      </div>
+    </div>}
+  </div>);
+}
+
+/* 工班款：談定價、追加、分次付款 */
+function JobCard({proj,j,vendors,upd}){
+  const [pay,setPay]=useState({date:todayISO(),amt:"",note:""}),[add,setAdd]=useState({title:"",amt:""});
+  const setJ=fn=>upd(p=>({...p,vendorJobs:(p.vendorJobs||[]).map(x=>x.id===j.id?{...x,...fn(x)}:x)}));
+  const t=jobTotals(j),blocks=vendorGate(proj,j.vendorId),name=vendorLabel(vendors,j.vendorId);
+  const record=()=>{
+    const amt=Number(pay.amt);
+    if(!(amt>0)){window.alert("請填付款金額");return;}
+    let exception="";
+    if(blocks.length){
+      exception=(window.prompt("這筆付款被擋下：\n"+blocks.join("\n")+"\n\n若是訂金等例外，請填原因（不填就取消）：")||"").trim();
+      if(!exception)return;
+    }
+    const over=amt>t.unpaid?"\n⚠ 超過未付金額 NT$"+fmtN(t.unpaid):"";
+    if(!window.confirm("記錄付給 "+name+" NT$"+fmtN(amt)+"（"+fmtD(pay.date)+"）？"+(exception?"\n例外原因："+exception:"")+over))return;
+    setJ(x=>({pays:[...(x.pays||[]),{id:uid(),date:pay.date,amt,note:pay.note.trim(),...(exception?{exception}:{})}]}));
+    setPay({date:todayISO(),amt:"",note:""});
+  };
+  const line=(k,label,onDel)=><div key={k} style={{display:"flex",gap:".5rem",alignItems:"center",padding:".2rem 0",fontSize:".82rem"}}><span style={{flex:1}}>{label}</span><DelX onClick={onDel}/></div>;
+  return(<div data-job={name} style={{borderTop:"1px solid var(--b1)",padding:".7rem 0"}}>
+    <div style={rowS}>
+      <span style={{flex:1,fontWeight:700}}>{name}</span>
+      <DelX onClick={()=>{if((j.pays||[]).length){window.alert("已有付款紀錄，請先刪除付款紀錄。");return;}if(window.confirm("刪除 "+name+" 在本案的款項？"))upd(p=>({...p,vendorJobs:p.vendorJobs.filter(x=>x.id!==j.id)}));}}/>
+    </div>
+    <div style={{...rowS,margin:".4rem 0"}}>
+      <span style={monoS}>談定價</span>
+      <input aria-label="談定價" type="number" min="0" value={j.price||""} onChange={e=>setJ(()=>({price:Number(e.target.value)}))} style={{...inputS,width:130}}/>
+      <span style={{fontSize:".82rem"}}>總額 NT${fmtN(t.total)} · 已付 {fmtN(t.paid)} · <b style={{color:t.unpaid>0?"var(--red)":"var(--done)"}}>未付 {fmtN(t.unpaid)}</b></span>
+    </div>
+    <div style={{...monoS,color:blocks.length?"var(--red)":"var(--done)"}}>{blocks.length?"付款鎖住："+blocks.join("；"):"驗收完成，可付款"}</div>
+    {(j.adds||[]).map(a=>line(a.id,"追加　"+a.title+"　NT$"+fmtN(a.amt),()=>{if(window.confirm("刪除這筆追加？"))setJ(x=>({adds:x.adds.filter(y=>y.id!==a.id)}));}))}
+    {(j.pays||[]).map(x=>line(x.id,"付款　"+fmtD(x.date)+"　NT$"+fmtN(x.amt)+(x.note?"　"+x.note:"")+(x.exception?"　（例外："+x.exception+"）":""),()=>{if(window.confirm("刪除這筆付款紀錄？"))setJ(v=>({pays:v.pays.filter(y=>y.id!==x.id)}));}))}
+    <div style={{...rowS,marginTop:".45rem"}}>
+      <input aria-label="追加項目" value={add.title} onChange={e=>setAdd(a=>({...a,title:e.target.value}))} placeholder="追加項目" style={{...inputS,flex:1}}/>
+      <input aria-label="追加金額" type="number" value={add.amt} onChange={e=>setAdd(a=>({...a,amt:e.target.value}))} placeholder="金額" style={{...inputS,width:100}}/>
+      <button className="filt-btn" onClick={()=>{if(!add.title.trim()||!Number(add.amt))return;setJ(x=>({adds:[...(x.adds||[]),{id:uid(),title:add.title.trim(),amt:Number(add.amt)}]}));setAdd({title:"",amt:""});}}>加追加</button>
+    </div>
+    <div style={{...rowS,marginTop:".4rem"}}>
+      <input aria-label="付款日" type="date" value={pay.date} onChange={e=>setPay(a=>({...a,date:e.target.value}))} style={inputS}/>
+      <input aria-label="付款金額" type="number" value={pay.amt} onChange={e=>setPay(a=>({...a,amt:e.target.value}))} placeholder="付款金額" style={{...inputS,width:110}}/>
+      <input aria-label="付款備註" value={pay.note} onChange={e=>setPay(a=>({...a,note:e.target.value}))} placeholder="備註" style={{...inputS,flex:1}}/>
+      <button className="btn-solid" onClick={record}>記付款</button>
+    </div>
+  </div>);
+}
+
+function CrewTab({proj,upd,vendors,openVendors}){
+  const [msg,setMsg]=useState(null),[pickV,setPickV]=useState("");
+  const site=proj.site||{};
+  const steps=(proj.milestones||[]).slice().sort((a,b)=>(a.start||"9999").localeCompare(b.start||"9999"));
+  const jobs=proj.vendorJobs||[];
+  const free=vendors.filter(v=>!jobs.some(j=>j.vendorId===v.id));
+  const S=(k,l,ph)=><div className="ef fw"><label>{l}</label><textarea rows={1} value={site[k]||""} placeholder={ph} onChange={e=>upd(p=>({...p,site:{...(p.site||{}),[k]:e.target.value}}))}/></div>;
+  return(<>
+    {msg&&<MsgModal text={msg} close={()=>setMsg(null)}/>}
+    <div className="grid2">
+      <div>
+        <div className="card">
+          <div className="card-hd">工序驗收<button className="add-btn" onClick={openVendors}>工班名冊</button></div>
+          {steps.length===0&&<Empty text="先到「工程進度」排進度表"/>}
+          {steps.map(m=><StepCard key={m.id} proj={proj} m={m} vendors={vendors} upd={upd} showMsg={setMsg}/>)}
+        </div>
+      </div>
+      <div>
+        <div className="card">
+          <div className="card-hd">現場資訊（會帶進 LINE 文字）</div>
+          <div className="ms-edit-grid">
+            {S("parking","停車方式","例：地下室 B2 訪客車位")}
+            {S("access","門禁／鑰匙","例：管理室換證")}
+            {S("hours","可施工時間","例：週一到週五 9:00–17:00")}
+            {S("rules","社區注意事項","例：電梯要保護、垃圾當天清")}
+          </div>
+        </div>
+        <div className="card">
+          <div className="card-hd">工班款</div>
+          {jobs.map(j=><JobCard key={j.id} proj={proj} j={j} vendors={vendors} upd={upd}/>)}
+          {jobs.length===0&&<Empty text="尚無工班款"/>}
+          <div style={{...rowS,marginTop:".6rem"}}>
+            <select aria-label="選工班加款項" value={pickV} onChange={e=>setPickV(e.target.value)} style={{...inputS,flex:1}}>
+              <option value="">{vendors.length?"選工班…":"名冊是空的，先新增工班"}</option>
+              {free.map(v=><option key={v.id} value={v.id}>{v.name}{v.trade?"（"+v.trade+"）":""}</option>)}
+            </select>
+            <button className="filt-btn" onClick={()=>{if(!pickV)return;upd(p=>({...p,vendorJobs:[...(p.vendorJobs||[]),{id:uid(),vendorId:pickV,price:0,adds:[],pays:[]}]}));setPickV("");}}>新增款項</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </>);
+}
+
+/* 首頁：3 個工作天內要進場的工序 */
+function EntryAlerts({projects,vendors,selectProj}){
+  const [msg,setMsg]=useState(null);
+  const items=upcomingEntries(projects,todayISO(),3);
+  if(!items.length)return null;
+  return(<div className="card" style={{padding:".9rem 1rem",marginBottom:"1rem"}}>
+    {msg&&<MsgModal text={msg} close={()=>setMsg(null)}/>}
+    <div className="card-hd" style={{marginBottom:".4rem"}}>進場提醒（3 個工作天內）</div>
+    {items.map(({p,m})=>{const v=vendorLabel(vendors,m.vendorId);return(<div key={p.id+m.id} style={{...rowS,fontSize:".84rem",padding:".25rem 0"}}>
+      <span style={{flex:1,minWidth:180,cursor:"pointer"}} onClick={()=>selectProj(p.id)}>{shortDay(m.start)}　{p.name}　{m.title}　<span style={{color:v?"var(--t2)":"var(--red)"}}>{v||"未指定工班"}</span></span>
+      <button className="filt-btn" onClick={()=>setMsg(entryMessage(p,m,v))}>通知文字</button>
+    </div>);})}
+  </div>);
+}
+
+function ProgressTab({proj,upd,vendors}){
   // ── Reminders state ──
   const remGroups=proj.remGroups||[];
   const [activeGid,setActiveGid]=React.useState(()=>(proj.remGroups||[])[0]?.id||null);
@@ -2761,7 +3101,7 @@ function ProgressTab({proj,upd}){
   const removeItem=(id)=>{upd(d=>({...d,progress:(d.progress||[]).filter(x=>x.id!==id)}));};
   return(
     <div>
-      <ScheduleSection key={proj.id} proj={proj} upd={upd}/>
+      <ScheduleSection key={proj.id} proj={proj} upd={upd} vendors={vendors}/>
       {/* ══ 提醒事項 ══ */}
       <div style={{marginBottom:"1.6rem"}}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:".75rem"}}>
@@ -3270,6 +3610,7 @@ function TodayView({data,upd,selectProj}){
       <div className="proj-title">今日</div>
       <div className="proj-meta-row"><span className="proj-meta">{fmtMD(today)} 星期{WDAYS[new Date().getDay()]}{solarToLunar(today)?` · 農曆${solarToLunar(today).m}月${solarToLunar(today).d}`:""} · {openCount} 件待辦</span></div>
     </div>
+    <EntryAlerts projects={data.projects} vendors={data.vendors||[]} selectProj={selectProj}/>
     <WarrantyAlerts projects={data.projects} selectProj={selectProj}/>
     {/* 週列 */}
     <div className="card" style={{padding:".9rem 1rem"}}>
@@ -3359,6 +3700,7 @@ function App(){
   const [showTools,setShowTools]=useState(false);
   const [showCaseOverview,setShowCaseOverview]=useState(true);
   const [showToday,setShowToday]=useState(false);
+  const [showVendors,setShowVendors]=useState(false);
   const [sbOpen,setSbOpen]=useState(false);
   useEffect(()=>{if(showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived)setShowToday(false);},[showAllCal,showAllTodos,showAllMats,showTools,showCaseOverview,showArchived]);
   const dataRef=useRef(null);
@@ -3430,6 +3772,7 @@ function App(){
 
   return(<>
     <style>{CSS}</style>
+    {showVendors&&<VendorBook data={data} upd={upd} close={()=>setShowVendors(false)}/>}
     {modal?.type==="newProj"&&<NewProjModal close={closeModal} upd={upd} onCreated={handleCreated}/>}
     {modal?.type==="editProj"&&proj&&<EditProjModal proj={proj} close={closeModal} upd={fn=>updP(pid,fn)}/>}
     {modal&&!["newProj","editProj"].includes(modal.type)&&<ItemModal type={modal.type} close={closeModal} updP={updProj} proj={proj}/>}
@@ -3489,6 +3832,9 @@ function App(){
           <hr className="sb-sep"/>
           {/* 工具列 */}
           <div className="sb-sec">工具</div>
+          <div className="sb-item" onClick={()=>{setShowVendors(true);setSbOpen(false);}}>
+            <div className="sb-info"><div className="sb-name">工班名冊</div><div className="sb-sub">{(data.vendors||[]).length} 個工班</div></div>
+          </div>
           <div className={`sb-item${showToday?" on":""}`} onClick={()=>{setShowToday(true);setShowAllTodos(false);setShowAllCal(false);setShowAllMats(false);setShowTools(false);setShowCaseOverview(false);setShowArchived(false);setSbOpen(false);}}>
             <span style={{fontSize:"1rem"}}>◐</span>
             <div className="sb-info"><div className="sb-name">今日</div><div className="sb-sub">矩陣 · 時間軸</div></div>
@@ -3548,7 +3894,7 @@ function App(){
         ):showAllCal?(
           <AllCalendar data={data} calYM={calYM} setCalYM={setCalYM}/>
         ):proj?(
-          <ProjectPanel proj={proj} tab={tab} setTab={setTab} upd={updProj} openModal={openModal} calYM={calYM} setCalYM={setCalYM} setShowAllTodos={setShowAllTodos} setShowAllCal={setShowAllCal} setArchiveTarget={setArchiveTarget} data={data} updGlobal={upd}/>
+          <ProjectPanel proj={proj} tab={tab} setTab={setTab} upd={updProj} openModal={openModal} calYM={calYM} setCalYM={setCalYM} setShowAllTodos={setShowAllTodos} setShowAllCal={setShowAllCal} setArchiveTarget={setArchiveTarget} data={data} updGlobal={upd} openVendors={()=>setShowVendors(true)}/>
         ):(
           <div style={{textAlign:"center",paddingTop:"5rem",color:"var(--t3)",fontFamily:"'DM Mono',monospace",fontSize:".78rem"}}>← 請從左側選擇案件</div>
         )}

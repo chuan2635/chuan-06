@@ -7,6 +7,7 @@
 //   node yc.mjs show <案名片段>
 //   node yc.mjs apply <案名片段> --by <員工> --ops <ops.json> [--confirmed]
 //   node yc.mjs log <案名片段>
+//   node yc.mjs vendors                    全公司工班名冊
 //   node yc.mjs backup [--out <資料夾>]
 //   node yc.mjs restore-test <備份檔>      還原到 test: 測試列並逐列比對
 // ops.json：[{"op":"set","path":"stage","value":"construction"},
@@ -23,7 +24,7 @@ const SKEY = 'sb_publishable_-ShQ0-R3viUcSxjy0o-oeA_GnPuB8_O'; // 公開金鑰
 const ENV_FILE = process.env.YC_ENV || path.join(os.homedir(), '.yc-studio', 'ai.env');
 const DEFAULT_BACKUP = 'H:/我的雲端硬碟/Claude ai/室內設計公司/02_公司AI工具/01_工程管理系統/備份';
 const MONEY_KEY = /amt|amount|price|cost|fee|budget|profit|margin|quote|pay|金額|單價|成本|毛利|報價/i;
-const MONEY_LIST = /^(finances|extras)$/;
+const MONEY_LIST = /^(finances|extras|vendorJobs)$/;
 
 class Fail extends Error {}
 const die = m => { throw new Fail(m); };
@@ -105,20 +106,50 @@ export function applyOps(v, ops) {
   return changes;
 }
 
+// 工班與驗收規則（與網頁一致）
+const openDefects = m => (m.defects || []).filter(d => !d.fixed);
+const byId = list => new Map((list || []).map(x => [x.id, x]));
+export function crewCheck(before, after) {
+  const errors = [], accepts = [], oldM = byId(before.milestones), oldJ = byId(before.vendorJobs);
+  if (after.acceptDate && after.acceptDate !== before.acceptDate) accepts.push(`完工驗收日 ${after.acceptDate}`);
+  for (const m of after.milestones || []) {
+    if (!m.passed || (oldM.get(m.id)?.passed === m.passed && openDefects(m).length === openDefects(oldM.get(m.id)).length)) continue;
+    if (openDefects(m).length) errors.push(`「${m.title}」缺失未修完，不能驗收通過`);
+    if (oldM.get(m.id)?.passed !== m.passed) accepts.push(`「${m.title}」驗收通過 ${m.passed}`);
+  }
+  for (const j of after.vendorJobs || []) {
+    const had = byId(oldJ.get(j.id)?.pays);
+    for (const p of j.pays || []) {
+      if (had.has(p.id) && had.get(p.id).amt === p.amt) continue;
+      if (!p.id || !p.date || !(Number(p.amt) > 0)) { errors.push('付款要有 id、date、amt'); continue; }
+      const ms = (after.milestones || []).filter(m => m.vendorId === j.vendorId);
+      const blocked = !ms.length || ms.some(m => !m.passed || openDefects(m).length);
+      if (blocked && !String(p.exception || '').trim()) errors.push('該工班工序未全部驗收通過，付款要填 exception（例外原因）並經老闆確認');
+    }
+  }
+  return { errors, accepts };
+}
+
 async function cmdApply(name, flags) {
   if (!flags.by) die('要加 --by <員工名稱>');
   if (!flags.ops) die('要加 --ops <ops.json>');
   const ops = JSON.parse(fs.readFileSync(flags.ops, 'utf8').replace(/^\uFEFF/, ''));
   if (!Array.isArray(ops) || !ops.length) die('ops 是空的');
   const money = ops.filter(isMoney);
-  if (money.length && !flags.confirmed) {
-    console.log(JSON.stringify({ 未寫入: '含金額，先向老闆複述以下內容，回「對」之後加 --confirmed 重跑', ops: money }, null, 1));
+  let row = await findProject(name);
+  const trial = structuredClone(row.data.v);
+  applyOps(trial, ops);
+  const { errors, accepts } = crewCheck(row.data.v, trial);
+  if (errors.length) die(errors.join('；'));
+  if ((money.length || accepts.length) && !flags.confirmed) {
+    console.log(JSON.stringify({ 未寫入: '含金額或驗收，先向老闆複述以下內容，回「對」之後加 --confirmed 重跑', 金額: money, 驗收: accepts }, null, 1));
     process.exitCode = 3; return;
   }
-  let row = await findProject(name);
   for (let i = 0; i < 5; i++) {
     const v = structuredClone(row.data.v);
     const changes = applyOps(v, ops);
+    const again = crewCheck(row.data.v, v);
+    if (again.errors.length) die(again.errors.join('；'));
     const data = { _rev: row.data._rev + 1, ord: row.data.ord, v, _by: flags.by };
     const ok = await api(`studio_data?id=eq.${enc(row.id)}&data->>_rev=eq.${row.data._rev}&select=id`, {
       method: 'PATCH', headers: { Prefer: 'return=representation' },
@@ -199,12 +230,16 @@ async function main(argv) {
     else if (rest[i].startsWith('--')) flags[rest[i].slice(2)] = rest[++i];
     else args.push(rest[i]);
   }
-  if (!['list', 'show', 'apply', 'log', 'backup', 'restore-test'].includes(cmd)) die('指令：list | show | apply | log | backup | restore-test');
+  if (!['list', 'show', 'vendors', 'apply', 'log', 'backup', 'restore-test'].includes(cmd)) die('指令：list | show | vendors | apply | log | backup | restore-test');
   await login();
   if (cmd === 'list') for (const r of await projects()) console.log(`${r.data.v.name}\t${r.data.v.stage || ''}${r.data.v.archived ? '\t(歸檔)' : ''}`);
   if (cmd === 'show') {
     const v = (await findProject(args[0])).data.v;
     console.log(JSON.stringify(v, (k, x) => typeof x === 'string' && x.length > 500 ? `<${x.length} 字省略>` : x, 1));
+  }
+  if (cmd === 'vendors') {
+    const [meta] = await api('studio_data?id=eq.meta&select=data');
+    for (const x of meta?.data?.v?.vendors || []) console.log(`${x.id}\t${x.name}\t${x.trade || ''}`);
   }
   if (cmd === 'apply') await cmdApply(args[0], flags);
   if (cmd === 'log') {
