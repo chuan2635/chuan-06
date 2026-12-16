@@ -142,6 +142,26 @@ async function allRows(filter) {
   }
 }
 
+// 保留規則：30 天內全留；更舊的每個月只留最後一份。只動本工具命名的備份檔。
+function prune(dir, now = new Date()) {
+  const cut = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
+  const kept = new Set(), removed = [];
+  for (const f of fs.readdirSync(dir).filter(f => /^yc-backup-\d{8}-\d{4}\.json$/.test(f)).sort().reverse()) {
+    const [, y, m, d] = /(\d{4})(\d{2})(\d{2})/.exec(f);
+    if (new Date(+y, m - 1, +d) >= cut) continue;
+    if (!kept.has(y + m)) { kept.add(y + m); continue; }
+    fs.unlinkSync(path.join(dir, f)); removed.push(f);
+  }
+  return removed;
+}
+
+const record = line => {
+  try {
+    const f = path.join(path.dirname(ENV_FILE), 'backup.log');
+    fs.appendFileSync(f, new Date().toLocaleString('zh-TW', { hour12: false }) + ' ' + line + '\n');
+  } catch { /* 記錄失敗不影響備份 */ }
+};
+
 async function cmdBackup(flags) {
   const dir = flags.out || DEFAULT_BACKUP;
   const rows = await allRows('id=not.like.test:*');
@@ -152,7 +172,9 @@ async function cmdBackup(flags) {
   fs.writeFileSync(file, JSON.stringify({ exportedAt: d.toISOString(), count: rows.length, rows }));
   const back = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (canon(back.rows) !== canon(rows)) die('寫出的檔案讀回不一致');
-  console.log(JSON.stringify({ 備份: file, rows: rows.length, bytes: fs.statSync(file).size }));
+  const removed = prune(dir); // 新備份驗證過才清舊檔
+  const out = JSON.stringify({ 備份: file, rows: rows.length, bytes: fs.statSync(file).size, 清掉舊檔: removed.length });
+  console.log(out); record('OK ' + out);
 }
 
 async function cmdRestoreTest(file) {
@@ -193,4 +215,8 @@ async function main(argv) {
   if (cmd === 'restore-test') await cmdRestoreTest(args[0]);
 }
 
-main(process.argv.slice(2)).catch(e => { console.error(e instanceof Fail ? e.message : e); process.exitCode = 1; });
+main(process.argv.slice(2)).catch(e => {
+  const msg = e instanceof Fail ? e.message : String(e?.cause?.message || e?.message || e);
+  console.error(msg); process.exitCode = 1;
+  if (process.argv[2] === 'backup') record('失敗 ' + msg);
+});
