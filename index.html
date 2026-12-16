@@ -3530,9 +3530,16 @@ function LoginScreen({err}){
     setBusy(false);
     if(error)setE2(error.message);else setSent(true);
   }
+  async function goGoogle(){
+    setBusy(true);setE2(null);
+    const {error}=await sbAuth.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+location.pathname+location.search,queryParams:{prompt:"select_account"}}});
+    if(error){setBusy(false);setE2(error.message);}
+  }
   return(<div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:"#1C1A17",fontFamily:"'Plus Jakarta Sans',sans-serif",gap:"1.4rem",padding:"1rem",textAlign:"center"}}>
     <div style={{fontFamily:"'DM Serif Display',serif",fontSize:"2rem",color:"#F8F4EC",letterSpacing:".04em"}}>YC Studio</div>
     <div style={{fontFamily:"'DM Mono',monospace",fontSize:".7rem",color:"rgba(248,244,236,.4)",letterSpacing:".12em"}}>工程管理系統 · 請先登入</div>
+    {!sent&&<button type="button" onClick={goGoogle} disabled={busy} style={{width:"min(320px,100%)",padding:".75rem 1rem",background:"#F8F4EC",color:"#1C1A17",border:"none",borderRadius:8,cursor:busy?"default":"pointer",fontSize:".95rem",fontWeight:600,opacity:busy?.6:1}}>用 Google 登入</button>}
+    {!sent&&<div style={{fontSize:".7rem",color:"rgba(248,244,236,.35)",letterSpacing:".1em"}}>或</div>}
     {sent?(<div style={{color:"#F8F4EC",fontSize:".9rem",lineHeight:1.7,maxWidth:340}}>登入連結已寄到<br/><b>{email.trim()}</b><br/>請到信箱點開連結（可能在垃圾信件匣）。<br/><button onClick={()=>setSent(false)} style={{marginTop:".8rem",background:"transparent",border:"none",color:"#C9924F",cursor:"pointer",fontSize:".8rem",textDecoration:"underline"}}>重新寄送</button></div>):(
     <form onSubmit={go} style={{display:"flex",flexDirection:"column",gap:".8rem",width:"min(320px,100%)"}}>
       <input type="email" required autoFocus value={email} onChange={e=>setEmail(e.target.value)} placeholder="Email" autoComplete="email" style={{padding:".7rem .9rem",borderRadius:8,border:"1px solid rgba(248,244,236,.2)",background:"rgba(248,244,236,.06)",color:"#F8F4EC",fontSize:".95rem",outline:"none"}}/>
