@@ -31,3 +31,9 @@ create policy owner_only on public.studio_data
 
 -- 5) 收回匿名權限
 revoke all on public.studio_data from anon;
+
+-- 2026-12-16 追加：加入第二個登入帳號（Google）。放行名單改為兩個 uid（Email 備援 + Google）。
+-- drop policy if exists owner_only on public.studio_data;
+-- create policy owner_only on public.studio_data for all to authenticated
+--   using (auth.uid() in ('<OWNER_UID_EMAIL>'::uuid, '<OWNER_UID_GOOGLE>'::uuid))
+--   with check (auth.uid() in ('<OWNER_UID_EMAIL>'::uuid, '<OWNER_UID_GOOGLE>'::uuid));
