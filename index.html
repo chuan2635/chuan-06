@@ -9,7 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="YC Studio">
 <meta name="theme-color" content="#1C1A17">
-<script>try{if(localStorage.getItem("yc-theme")==="glass")document.documentElement.classList.add("lg");}catch(e){}</script>
+<script>try{if(localStorage.getItem("yc-theme")==="glass")document.documentElement.classList.add("lg");if(localStorage.getItem("yc-bg")!=="blobs")document.documentElement.classList.add("lg-liq");}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Plus+Jakarta+Sans:wght@300;400;500;600&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
@@ -22,6 +22,58 @@
 </head>
 <body>
 <div class="lg-bg" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+<canvas class="lg-liquid" aria-hidden="true"></canvas>
+<script>
+/* 液態背景：低解析度 metaball 場（畫布 1/5 解析度，CSS 放大），解析度低所以 CPU 負擔小。
+   只在 html.lg 且 html.lg-liq 時執行；分頁隱藏、減少動態效果時停止。無外部函式庫。 */
+(function(){
+  var cv=document.querySelector(".lg-liquid"),ctx=cv.getContext("2d"),root=document.documentElement;
+  var STEP=5,FPS=30,W=0,H=0,img=null,raf=0,last=0,running=false;
+  var mq=window.matchMedia?window.matchMedia("(prefers-reduced-motion: reduce)"):{matches:false};
+  var B=[ // r:半徑比例, ax/ay:軌跡幅度, fx/fy:速度(rad/s), px/py:相位, w:脈動
+    {r:.20,ax:.40,ay:.34,fx:.17,fy:.13,px:0.0,py:1.1,w:.31},
+    {r:.16,ax:.44,ay:.40,fx:.11,fy:.21,px:2.1,py:0.4,w:.27},
+    {r:.22,ax:.36,ay:.42,fx:.19,fy:.09,px:4.0,py:2.6,w:.23},
+    {r:.13,ax:.46,ay:.38,fx:.23,fy:.16,px:1.3,py:3.9,w:.37},
+    {r:.17,ax:.42,ay:.44,fx:.08,fy:.18,px:5.2,py:5.0,w:.29},
+    {r:.11,ax:.48,ay:.36,fx:.26,fy:.12,px:3.3,py:0.9,w:.41}
+  ];
+  var LX=-.5,LY=-.6,LZ=.62,ll=Math.sqrt(LX*LX+LY*LY+LZ*LZ);LX/=ll;LY/=ll;LZ/=ll;
+  var HX=LX,HY=LY,HZ=LZ+1,hl=Math.sqrt(HX*HX+HY*HY+HZ*HZ);HX/=hl;HY/=hl;HZ/=hl;
+  function size(){W=Math.max(24,Math.round(innerWidth/STEP));H=Math.max(24,Math.round(innerHeight/STEP));cv.width=W;cv.height=H;img=ctx.createImageData(W,H);}
+  function frame(t){
+    var s=t/1000,S=Math.sqrt(W*H),n=B.length,bx=[],by=[],br2=[],i,x,y;
+    for(i=0;i<n;i++){var b=B[i];
+      bx[i]=W*(.5+b.ax*Math.sin(s*b.fx+b.px)+.07*Math.sin(s*b.fx*2.3+b.py));
+      by[i]=H*(.5+b.ay*Math.sin(s*b.fy+b.py)+.07*Math.cos(s*b.fy*1.9+b.px));
+      var r=S*b.r*(1+.2*Math.sin(s*b.w+b.px));br2[i]=r*r;}
+    var d=img.data,p=0;
+    for(y=0;y<H;y++){for(x=0;x<W;x++){
+      var f=0,gx=0,gy=0;
+      for(i=0;i<n;i++){var dx=x-bx[i],dy=y-by[i],q=dx*dx+dy*dy+1,k=br2[i]/q;f+=k;var gk=-2*k/q;gx+=gk*dx;gy+=gk*dy;}
+      var a=(f-.95)/.3;a=a<0?0:a>1?1:a;a=a*a*(3-2*a);
+      if(a<=0){d[p+3]=0;p+=4;continue;}
+      var m=Math.sqrt(gx*gx+gy*gy)*7,nzl=1/Math.sqrt(1+m*m),nx=-gx*7*nzl,ny=-gy*7*nzl,nz=nzl;
+      var df=nx*LX+ny*LY+nz*LZ;df=df<0?0:df;
+      var sp=nx*HX+ny*HY+nz*HZ;sp=sp<0?0:sp;sp=Math.pow(sp,22);
+      var rim=Math.pow(1-nz,2.2);
+      var L=.15+.26*df+.34*sp+.24*rim;L=L>.68?.68:L;
+      var c=L*255;d[p]=c;d[p+1]=c;d[p+2]=c;d[p+3]=a*215;p+=4;}}
+    ctx.putImageData(img,0,0);
+  }
+  function loop(t){raf=requestAnimationFrame(loop);if(t-last<1000/FPS)return;last=t;frame(t);}
+  function want(){return root.classList.contains("lg")&&root.classList.contains("lg-liq")&&!document.hidden;}
+  function sync(){
+    var w=want();
+    if(w&&!running){size();running=true;if(mq.matches){frame(6000);}else{last=0;raf=requestAnimationFrame(loop);}}
+    else if(!w&&running){running=false;cancelAnimationFrame(raf);}
+  }
+  new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:["class"]});
+  document.addEventListener("visibilitychange",sync);
+  addEventListener("resize",function(){if(running){size();if(mq.matches)frame(6000);}});
+  sync();
+})();
+</script>
 <div id="root"></div>
 <script type="text/babel" data-presets="react,env">
 const { useState, useEffect, useCallback, useRef } = React;
@@ -900,6 +952,9 @@ html.lg{
 html.lg body{background:transparent !important;color:var(--t1);}
 /* 流動光團：5 個獨立圖層，各走各的路徑、速度與變形（只動 transform，GPU 合成） */
 .lg-bg{display:none;}
+.lg-liquid{display:none;}
+html.lg.lg-liq .lg-liquid{display:block;position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;}
+html.lg.lg-liq .lg-bg{display:none;}
 html.lg .lg-bg{display:block;position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;}
 .lg-bg i{position:absolute;display:block;border-radius:50%;will-change:transform;backface-visibility:hidden;}
 .lg-bg i:nth-child(1){width:70vmax;height:70vmax;left:-12vmax;top:-18vmax;background:radial-gradient(closest-side,rgba(255,255,255,.36),rgba(255,255,255,.13) 55%,transparent 100%);animation:lgA 19s ease-in-out infinite alternate;}
@@ -965,6 +1020,7 @@ html.lg span[style*="color: rgb(154, 145, 132)"]{color:#C9C4BC !important;}
 /* 原本是「深色填底＋淺字」的元件：玻璃版 --dark 變淺，字改深色 */
 html.lg .filt-btn.on,html.lg .wk-n.today,html.lg .qx-ghost,html.lg [style*="background: var(--dark)"]{color:#111 !important;}
 html.lg .qx-ghost{background:rgba(240,240,244,.92);}
+html.lg.lg-liq main{text-shadow:0 1px 10px rgba(0,0,0,.6);}
 html.lg .filt-btn.on{background:linear-gradient(180deg,#fff,#d9d9de) !important;border-color:#fff !important;color:#111 !important;}
 /* 卡片裡的卡片：不再疊第二層模糊（會變成一塊淺灰），只留淡底 */
 html.lg :is(.card,.dash-sec,.fin-health,.cal-shell,.day-panel) :is(.ms-item-wrap,.comm-item,.act-item,.pd-item,.fin-item,.day-event-card,.mat-card){backdrop-filter:none !important;-webkit-backdrop-filter:none !important;background:rgba(255,255,255,.05) !important;box-shadow:inset 0 1px 0 rgba(255,255,255,.16) !important;border:1px solid rgba(255,255,255,.12) !important;border-radius:16px !important;}
@@ -3994,6 +4050,8 @@ function App(){
   const [showCash,setShowCash]=useState(false);
   const [sbOpen,setSbOpen]=useState(false);
   const [glass,setGlass]=useState(()=>document.documentElement.classList.contains("lg"));
+  const [liq,setLiq]=useState(()=>document.documentElement.classList.contains("lg-liq"));
+  useEffect(()=>{document.documentElement.classList.toggle("lg-liq",liq);try{localStorage.setItem("yc-bg",liq?"liquid":"blobs");}catch(e){}},[liq]);
   useEffect(()=>{
     const el=document.documentElement;
     el.classList.toggle("lg",glass);
@@ -4098,6 +4156,7 @@ function App(){
         {typeof Notification!=="undefined"&&Notification.permission!=="granted"&&<button className="hdr-btn" style={{background:"var(--acc)",color:"var(--dark)",border:"none"}} onClick={async()=>{await Notification.requestPermission();if(data)requestAndCheckNotifications(data);}}>🔔 開啟通知</button>}
         <button className="hdr-btn" onClick={()=>{if(showToday||showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived){setShowToday(false);setShowAllCal(false);setShowAllTodos(false);setShowAllMats(false);setShowTools(false);setShowCaseOverview(false);setShowArchived(false);}else{setShowAllCal(true);}setSbOpen(false);}}>{showToday||showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived?"返回案件":"行事曆"}</button>
         <button className="hdr-btn theme-btn" title={glass?"切回米色版":"切換玻璃版"} onClick={()=>setGlass(v=>!v)}>{glass?"◐":"◑"}<span className="tl">{glass?" 米色":" 玻璃"}</span></button>
+        {glass&&<button className="hdr-btn theme-btn" title={liq?"背景：液體（點擊改光團）":"背景：光團（點擊改液體）"} onClick={()=>setLiq(v=>!v)}>{liq?"◍":"✦"}<span className="tl">{liq?" 液體":" 光團"}</span></button>}
         <button className="hdr-btn" onClick={exportAll}>匯出全部</button>
         <button className="hdr-btn" onClick={signOutAndReload}>登出</button>
       </div>
