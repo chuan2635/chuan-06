@@ -94,6 +94,7 @@
       var a=d[i]*d[i+3],b=d[i+4]*d[i+7],c=d[j]*d[j+3],e=d[j+4]*d[j+7];
       return ((a*(1-fx)+b*fx)*(1-fy)+(c*(1-fx)+e*fx)*fy)/65025;};}
   function header(L){
+    if(window.innerWidth>680){offHdr();return;} /* 桌面：頂欄為深色實底，不做鏡片 */
     var h0=document.querySelector(".hdr");if(!h0)return;
     if(h0!==hdr){hdr=h0;lc=null;}
     if(!lc){lc=document.createElement("canvas");lc.className="lg-lens";lc.setAttribute("aria-hidden","true");hdr.appendChild(lc);lx=lc.getContext("2d");im=null;}
@@ -1051,6 +1052,11 @@ html.lg{--lg-gloss:radial-gradient(130% 100% at 16% -12%,rgba(255,255,255,.46),r
 html.lg .btn-ghost,html.lg .hdr-btn,html.lg .add-btn,html.lg .filt-btn,html.lg .csv-btn,html.lg .meta-btn,html.lg .edit-toggle{background-image:var(--lg-gloss) !important;box-shadow:var(--lg-bev) !important;}
 html.lg .btn-solid,html.lg .sb-create{box-shadow:0 6px 22px rgba(0,0,0,.4),inset 0 1px 0 #fff,inset 0 -9px 10px -7px rgba(0,0,0,.22) !important;}
 html.lg .stage-badge,html.lg .tag-sm,html.lg span[style*="border-radius: 6px"][style*="DM Mono"]{background-image:var(--lg-gloss) !important;box-shadow:var(--lg-bev-s) !important;border:1px solid rgba(255,255,255,.18) !important;border-radius:999px !important;}
+/* 桌面：頂欄與主內容區為深色實底（利於閱讀），液態背景只在左側欄與頁面兩側透出；手機維持原樣 */
+@media(min-width:681px){
+  html.lg .hdr.hdr{background:#0d0d0f !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;}
+  html.lg .main{background:#0d0d0f;}
+}
 .lg-mlens{display:none;}
 html.lg .lg-mlens{position:absolute;pointer-events:none;z-index:3;}
 .lg-liquid{display:none;}
