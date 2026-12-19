@@ -52,7 +52,7 @@
       bx[i]=W*(.5+b.ax*Math.sin(s*b.fx+b.px)+.07*Math.sin(s*b.fx*2.3+b.py));
       by[i]=H*(.5+b.ay*Math.sin(s*b.fy+b.py)+.07*Math.cos(s*b.fy*1.9+b.px));
       var R=S*b.r*(1+.2*Math.sin(s*b.w+b.px))*1.85;bR[i]=R;bI[i]=1/(R*R);Rm+=R;}
-    Rm/=n;var kk=.36;
+    Rm/=n;var kk=.50;
     var d=img.data,p=0;
     for(y=0;y<H;y++){for(x=0;x<W;x++){
       /* 有限範圍的平滑核 w=(1-q)^3：球心是平的（沒有尖點），邊界連續到二階 */
@@ -67,10 +67,10 @@
       var rim=Math.pow(1-nz,2.2);
       /* 金屬液體：用反射向量＋場值（純量項避免鞍點處色帶匯聚成尖點）在深灰→亮銀之間取色 */
       var rx=2*nz*nx,ry=2*nz*ny;
-      var ph=rx*1.5+ry*1.1+f*.25-.30+.25*Math.sin(s*.15),eh=Math.exp(-1.6*ph),u=1/(1+eh);
+      var ph=ry*2.4+rx*.9+f*.45+.55,u=.62*(.5+.5*Math.tanh(ph*1.6))+.38*(.5+.5*Math.sin(rx*2.4+f*1.6+.8+.3*Math.sin(s*.2)));
       var u3=u*3,k0=u3|0;if(k0>2)k0=2;var ff=u3-k0;ff=ff*ff*(3-2*ff);
       var c0=PAL[k0],c1=PAL[k0+1],cc=c0[0]+(c1[0]-c0[0])*ff;
-      var sh=.26+.50*df,v=cc*sh+sp*.30+rim*.14;v=v>.8?.8:v;
+      var sh=.20+.60*df,v=cc*sh+sp*.60+rim*.30;v=v>.72?.72:v;
       var c=v*255;d[p]=c;d[p+1]=c;d[p+2]=c;d[p+3]=a*225;p+=4;}}
     ctx.putImageData(img,0,0);
   }
