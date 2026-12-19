@@ -155,11 +155,11 @@ const Sync=(()=>{
     }
     return {get,peek,isRef,externalize,upload,hydrate};
   })();
-  const extract=(d,key)=>key==="meta"?{materialLibrary:d.materialLibrary||[],hardwareLibrary:d.hardwareLibrary||[],vendors:d.vendors||[]}:d.projects.find(p=>pk(p.id)===key);
+  const extract=(d,key)=>key==="meta"?{materialLibrary:d.materialLibrary||[],hardwareLibrary:d.hardwareLibrary||[],vendors:d.vendors||[],payInfo:d.payInfo||""}:d.projects.find(p=>pk(p.id)===key);
   const ordOf=p=>{const r=rows.get(pk(p.id));return r?r.ord:Infinity;};
   const sortP=d=>({...d,projects:[...d.projects].sort((a,b)=>(ordOf(a)-ordOf(b))||0)});
   function put(d,key,val){
-    if(key==="meta")return {...d,materialLibrary:(val&&val.materialLibrary)||[],hardwareLibrary:(val&&val.hardwareLibrary)||[],vendors:(val&&val.vendors)||[]};
+    if(key==="meta")return {...d,materialLibrary:(val&&val.materialLibrary)||[],hardwareLibrary:(val&&val.hardwareLibrary)||[],vendors:(val&&val.vendors)||[],payInfo:(val&&val.payInfo)||""};
     const has=d.projects.some(p=>pk(p.id)===key);
     let projects;
     if(val===undefined)projects=d.projects.filter(p=>pk(p.id)!==key);
@@ -169,7 +169,7 @@ const Sync=(()=>{
   }
   function diffKeys(prev,next){
     const keys=[];
-    if(prev.materialLibrary!==next.materialLibrary||prev.hardwareLibrary!==next.hardwareLibrary||prev.vendors!==next.vendors)keys.push("meta");
+    if(prev.materialLibrary!==next.materialLibrary||prev.hardwareLibrary!==next.hardwareLibrary||prev.vendors!==next.vendors||(prev.payInfo||"")!==(next.payInfo||""))keys.push("meta");
     const pm=new Map(prev.projects.map(p=>[p.id,p]));
     for(const p of next.projects){if(pm.get(p.id)!==p)keys.push(pk(p.id));pm.delete(p.id);}
     for(const id of pm.keys())keys.push(pk(id));
@@ -261,8 +261,8 @@ const Sync=(()=>{
     const [m,ps]=await Promise.all([sb(`?id=eq.${enc(NS+"meta")}&select=id,data`),sb(`?id=like.${enc(NS+"proj:")}*&select=id,data`)]);
     if(!m.length&&!ps.length)return null;
     rows.clear();
-    let lib={materialLibrary:[],hardwareLibrary:[],vendors:[]};
-    if(m.length){const r=m[0].data;rows.set("meta",{rev:r._rev,ord:0});lib={materialLibrary:(r.v&&r.v.materialLibrary)||[],hardwareLibrary:(r.v&&r.v.hardwareLibrary)||[],vendors:(r.v&&r.v.vendors)||[]};}
+    let lib={materialLibrary:[],hardwareLibrary:[],vendors:[],payInfo:""};
+    if(m.length){const r=m[0].data;rows.set("meta",{rev:r._rev,ord:0});lib={materialLibrary:(r.v&&r.v.materialLibrary)||[],hardwareLibrary:(r.v&&r.v.hardwareLibrary)||[],vendors:(r.v&&r.v.vendors)||[],payInfo:(r.v&&r.v.payInfo)||""};}
     const projects=[];
     for(const r of ps){
       const key=r.id.slice(NS.length),dt=r.data;
@@ -377,7 +377,7 @@ function solarToLunar(dateStr){
 function exportCSV(proj,vendors){
   const BOM="\uFEFF";
   const h=["類型","項目名稱","分類","金額(NT$)","狀態","日期","備註"];
-  const rows=[...proj.finances,...vendorFinances(proj,vendors)].map(f=>[f.type==="income"?"收款":"支出",f.name,f.cat||"",f.amt,f.status==="paid"?"已完成":"待處理",f.date,f.note||""]);
+  const rows=[...proj.finances,...billingFinances(proj),...vendorFinances(proj,vendors)].map(f=>[f.type==="income"?"收款":"支出",f.name,f.cat||"",f.amt,f.status==="paid"?"已完成":"待處理",f.date,f.note||""]);
   const csv=BOM+[h,...rows].map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(",")).join("\n");
   const a=document.createElement("a");a.href="data:text/csv;charset=utf-8,"+encodeURIComponent(csv);a.download=`${proj.name}_財務_${todayISO()}.csv`;a.click();
 }
@@ -1655,14 +1655,14 @@ function PendingTab({proj,upd,openModal}){
   </>);
 }
 
-function FinanceTab({proj,upd,openModal,vendors}){
-  const [sub,setSub]=useState("income");
+function FinanceTab({proj,upd,openModal,vendors,payInfo,setPayInfo}){
+  const [sub,setSub]=useState("billing");
   const [editingContract,setEditingContract]=useState(false);
   const [contractInput,setContractInput]=useState("");
   const togSt=id=>upd(p=>({...p,finances:p.finances.map(f=>f.id===id?{...f,status:f.status==="paid"?"unpaid":"paid"}:f)}));
   const delFin=id=>upd(p=>({...p,finances:p.finances.filter(f=>f.id!==id)}));
   const delEx=id=>upd(p=>({...p,extras:p.extras.filter(e=>e.id!==id)}));
-  const inc=(proj.finances||[]).filter(f=>f.type==="income"),exp=[...(proj.finances||[]).filter(f=>f.type==="expense"),...vendorFinances(proj,vendors)];
+  const inc=[...(proj.finances||[]).filter(f=>f.type==="income"),...billingFinances(proj)],exp=[...(proj.finances||[]).filter(f=>f.type==="expense"),...vendorFinances(proj,vendors)];
   const contractAmt=Number(proj.contractAmt||0);
   const totalInvoiced=inc.reduce((a,f)=>a+Number(f.amt),0);
   const collected=inc.filter(f=>f.status==="paid").reduce((a,f)=>a+Number(f.amt),0);
@@ -1673,10 +1673,11 @@ function FinanceTab({proj,upd,openModal,vendors}){
   const exTot=(proj.extras||[]).reduce((a,e)=>a+Number(e.amt),0);
   const unbilled=Math.max(0,contractAmt-totalInvoiced);
   const realProfit=collected-expPaid;
-  const projProfit=contractAmt-totalExp;
+  const engT=engTotals(proj);
+  const projProfit=engT.total-totalExp;
   const invoicePct=contractAmt>0?Math.min(100,Math.round(totalInvoiced/contractAmt*100)):0;
   const collectPct=contractAmt>0?Math.min(100,Math.round(collected/contractAmt*100)):0;
-  const marginPct=contractAmt>0?Math.round(projProfit/contractAmt*100):0;
+  const marginPct=engT.eng>0?Math.round(projProfit/engT.total*100):0;
   const rl=(items,type)=>{
     const unpaid=items.filter(f=>f.status!=="paid");
     const paid=items.filter(f=>f.status==="paid");
@@ -1684,9 +1685,9 @@ function FinanceTab({proj,upd,openModal,vendors}){
       <div className="fin-info"><div className="fin-name">{f.name}</div><div className="fin-date">{f.date?fmtD(f.date):"尚未付款"}{f.cat?` · ${f.cat}`:""}{f.note?` · ${f.note}`:""}</div></div>
       <div className="fin-r">
         <div className={`fin-amt ${type==="income"?"fin-in":"fin-ex"}`}>{type==="income"?"+":"-"} NT${fmtN(f.amt)}</div>
-        <button className="fin-st" disabled={f.vendor} title={f.vendor?"到「工班驗收」分頁修改":""} onClick={()=>togSt(f.id)}>{f.status==="paid"?"已完成":"待處理"}</button>
+        <button className="fin-st" disabled={f.vendor||f.billing} title={f.vendor?"到「工班驗收」分頁修改":f.billing?"到「請款」分頁修改":""} onClick={()=>togSt(f.id)}>{f.status==="paid"?"已完成":"待處理"}</button>
       </div>
-      {!f.vendor&&<DelX onClick={()=>delFin(f.id)}/>}
+      {!f.vendor&&!f.billing&&<DelX onClick={()=>delFin(f.id)}/>}
     </div>);
     return items.length===0?(<Empty text={type==="income"?"尚無收款項目":"尚無支出記錄"}/>):(<>
       {unpaid.map(row)}
@@ -1780,9 +1781,10 @@ function FinanceTab({proj,upd,openModal,vendors}){
           <span style={{fontSize:".78rem",color:"rgba(255,255,255,.4)",whiteSpace:"nowrap"}}>實際毛利</span>
           <span style={{fontSize:".9rem",fontWeight:600,color:realProfit>=0?"#A8C8A8":"#C89090"}}>NT${fmtN(realProfit)}</span>
         </div>
-        {contractAmt>0&&<>
+        {engT.eng<=0&&<div style={{fontSize:".75rem",color:"#D4C080",padding:".3rem 0"}}>預計毛利：請先到「請款」填工程合約金額</div>}
+        {engT.eng>0&&<>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:".3rem 0"}}>
-            <span style={{fontSize:".78rem",color:"rgba(255,255,255,.4)",whiteSpace:"nowrap"}}>預計毛利</span>
+            <span style={{fontSize:".78rem",color:"rgba(255,255,255,.4)",whiteSpace:"nowrap"}}>預計毛利（工程總額 NT${fmtN(engT.total)} − 工班與其他支出）</span>
             <span style={{fontSize:".9rem",fontWeight:600,color:projProfit>=0?"#A8C8A8":"#C89090"}}>NT${fmtN(projProfit)}</span>
           </div>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:".3rem 0"}}>
@@ -1809,12 +1811,14 @@ function FinanceTab({proj,upd,openModal,vendors}){
 
     <div className="fin-actions">
       <div className="fin-toggle">
+        <button className={`fin-tab${sub==="billing"?" on":""}`} onClick={()=>setSub("billing")}>請款</button>
         <button className={`fin-tab${sub==="income"?" on":""}`} onClick={()=>setSub("income")}>收款項目</button>
         <button className={`fin-tab${sub==="expense"?" on":""}`} onClick={()=>setSub("expense")}>支出項目</button>
         <button className={`fin-tab${sub==="extras"?" on":""}`} onClick={()=>setSub("extras")}>追加單</button>
       </div>
       <button className="csv-btn" onClick={()=>exportCSV(proj,vendors)}>↓ CSV</button>
     </div>
+    {sub==="billing"&&<BillingPanel proj={proj} upd={upd} payInfo={payInfo||""} setPayInfo={setPayInfo||(()=>{})}/>}
     {sub==="income"&&<>
       <div style={{display:"flex",justifyContent:"flex-end",marginBottom:".75rem"}}><button className="add-btn" onClick={()=>openModal("finIncome")}>＋ 新增</button></div>
         <div className="card">{rl(inc,"income")}</div>
@@ -1825,12 +1829,19 @@ function FinanceTab({proj,upd,openModal,vendors}){
     </>}
     {sub==="extras"&&<><div style={{display:"flex",justifyContent:"flex-end",marginBottom:".75rem"}}><button className="add-btn" onClick={()=>openModal("extra")}>＋ 新增</button></div>
       <div className="card">{proj.extras.length===0?<Empty text="尚無追加項目"/>:
-        proj.extras.map(e=><div key={e.id} className="fin-item">
-          <div className="fin-info"><div className="fin-name">{e.title}</div><div className="fin-date">{fmtD(e.date)}{e.note?` · ${e.note}`:""}</div></div>
-          <div className="fin-amt" style={{color:"var(--t2)"}}>NT${fmtN(e.amt)}</div>
-          <DelX onClick={()=>delEx(e.id)}/>
-        </div>)}
-        {proj.extras.length>0&&<div className="extra-total"><div className="extra-total-l">追加總計</div><div className="extra-total-v">NT${fmtN(exTot)}</div></div>}
+        proj.extras.map(e=>{const ok=extraOk(e),locked=!!(e.billed||e.paid),neg=Number(e.amt)<0;return(<div key={e.id} className="fin-item" style={{flexWrap:"wrap",rowGap:".4rem"}}>
+          <div className="fin-info"><div className="fin-name">{e.title}</div><div className="fin-date">{fmtD(e.date)}{e.note?` · ${e.note}`:""} · <span style={{color:ok?"var(--done)":"var(--red)"}}>{ok?"屋主已書面確認 "+fmtD(e.confirmed):"未確認，不計入合約"}</span></div></div>
+          <div className="fin-amt" style={{color:neg?"var(--red)":"var(--t2)"}}>{neg?"−":"+"}NT${fmtN(Math.abs(e.amt))}</div>
+          {!locked&&<DelX onClick={()=>delEx(e.id)}/>}
+          <div style={{...rowS,width:"100%"}}>
+            <button className="filt-btn" onClick={()=>{
+              if(ok){if(locked){window.alert("這筆已請款或已收款，不能取消確認。");return;}if(window.confirm("取消「"+e.title+"」的書面確認？"))upd(p=>({...p,extras:p.extras.map(x=>x.id===e.id?{...x,confirmed:""}:x)}));}
+              else if(window.confirm("屋主已就「"+e.title+"」"+(neg?"減項 −":"追加 +")+"NT$"+fmtN(Math.abs(e.amt))+" 書面確認？確認後計入工程總額。"))upd(p=>({...p,extras:p.extras.map(x=>x.id===e.id?{...x,confirmed:todayISO()}:x)}));
+            }}>{ok?"取消確認":"屋主已書面確認"}</button>
+            <PhotoRow photos={e.proofs} label="書面確認截圖" onAdd={ps=>upd(p=>({...p,extras:p.extras.map(x=>x.id===e.id?{...x,proofs:[...(x.proofs||[]),...ps]}:x)}))} onRemove={i=>upd(p=>({...p,extras:p.extras.map(x=>x.id===e.id?{...x,proofs:(x.proofs||[]).filter((_,k)=>k!==i)}:x)}))}/>
+          </div>
+        </div>);})}
+        {proj.extras.length>0&&<div className="extra-total"><div className="extra-total-l">已確認追加減（未確認 {engT.pending.length} 筆不計）</div><div className="extra-total-v">{engT.add+engT.cut<0?"−":""}NT${fmtN(Math.abs(engT.add+engT.cut))}</div></div>}
       </div>
     </>}
   </>);
@@ -2261,7 +2272,7 @@ function ProjectPanel({proj,tab,setTab,upd,openModal,calYM,setCalYM,setShowAllTo
     {tab==="progress"&&<ProgressTab proj={proj} upd={upd} vendors={data.vendors||[]}/>}
     {tab==="crew"&&<CrewTab key={proj.id} proj={proj} upd={upd} vendors={data.vendors||[]} openVendors={openVendors}/>}
     {tab==="timeline"&&<ActivityLogTab proj={proj} upd={upd} openModal={openModal}/>}
-    {tab==="finance"&&<FinanceTab proj={proj} upd={upd} openModal={openModal} vendors={data.vendors||[]}/>}
+    {tab==="finance"&&<FinanceTab proj={proj} upd={upd} openModal={openModal} vendors={data.vendors||[]} payInfo={data.payInfo||""} setPayInfo={t=>updGlobal(d=>({...d,payInfo:t}))}/>}
     {tab==="warranty"&&<WarrantyTab key={proj.id} proj={proj} upd={upd}/>}
     {tab==="materials"&&<MaterialsTab proj={proj} upd={upd} data={data} updGlobal={updGlobal}/>}
     {tab==="hardware"&&<HardwareTab proj={proj} upd={upd} data={data} updGlobal={updGlobal}/>}
@@ -2359,7 +2370,7 @@ const MC={
   pend:{title:"新增待確認事項",defs:{status:"pending"},fields:[{k:"title",l:"事項標題 *",type:"text",ph:"需業主或廠商確認的事項"},{k:"status",l:"狀態",type:"select",opts:[["urgent","緊急"],["pending","待處理"],["confirmed","已確認"],["closed","已關閉"]]},{k:"note",l:"說明",type:"textarea",ph:"詳細說明..."},{k:"date",l:"日期",type:"date"}],save:(f,u,c)=>{if(!f.title?.trim())return;u(p=>({...p,pendings:[...p.pendings,{id:uid(),status:"pending",date:todayISO(),...f}]}));c();},msLinkable:true},
   finIncome:{title:"新增收款項目",defs:{status:"unpaid"},fields:[{k:"name",l:"項目名稱 *",type:"text",ph:"例：設計費第一期"},{k:"amt",l:"金額 (NT$) *",type:"number",ph:"0"},{k:"cat",l:"分類",type:"select",opts:[["設計費","設計費"],["監造費","監造費"],["工程款","工程款"],["其他","其他"]]},{k:"status",l:"狀態",type:"select",opts:[["unpaid","待收款"],["paid","已收款"]]},{k:"date",l:"日期",type:"date"},{k:"note",l:"備註",type:"textarea",ph:"說明..."}],save:(f,u,c)=>{if(!f.name?.trim()||!f.amt)return;u(p=>({...p,finances:[...p.finances,{id:uid(),type:"income",status:"unpaid",date:todayISO(),...f,amt:Number(f.amt)}]}));c();}},
   finExpense:{title:"新增支出項目",defs:{status:"paid"},fields:[{k:"name",l:"項目名稱 *",type:"text",ph:"例：測量費"},{k:"amt",l:"金額 (NT$) *",type:"number",ph:"0"},{k:"cat",l:"分類",type:"select",opts:EXPENSE_CATS.map(c=>[c,c])},{k:"status",l:"狀態",type:"select",opts:[["unpaid","待付款"],["paid","已付款"]]},{k:"date",l:"日期",type:"date"},{k:"note",l:"備註",type:"textarea",ph:"說明..."}],save:(f,u,c)=>{if(!f.name?.trim()||!f.amt)return;u(p=>({...p,finances:[...p.finances,{id:uid(),type:"expense",status:"paid",date:todayISO(),...f,amt:Number(f.amt)}]}));c();}},
-  extra:{title:"新增追加單",defs:{},fields:[{k:"title",l:"追加項目 *",type:"text",ph:"例：增設插座8組"},{k:"amt",l:"追加金額 (NT$)",type:"number",ph:"0"},{k:"date",l:"日期",type:"date"},{k:"note",l:"說明",type:"textarea",ph:"追加原因..."}],save:(f,u,c)=>{if(!f.title?.trim())return;u(p=>({...p,extras:[...p.extras,{id:uid(),date:todayISO(),...f,amt:Number(f.amt||0)}]}));c();}},
+  extra:{title:"新增追加單",defs:{},fields:[{k:"title",l:"追加項目 *",type:"text",ph:"例：增設插座8組"},{k:"amt",l:"金額 (NT$)，減項請填負數",type:"number",ph:"0"},{k:"confirmed",l:"屋主書面確認",type:"select",opts:[["","尚未確認（不計入合約）"],["yes","已書面確認（今天）"]]},{k:"date",l:"日期",type:"date"},{k:"note",l:"說明",type:"textarea",ph:"追加原因..."}],save:(f,u,c)=>{if(!f.title?.trim())return;u(p=>({...p,extras:[...p.extras,{id:uid(),date:todayISO(),...f,amt:Number(f.amt||0),confirmed:f.confirmed==="yes"?todayISO():""}]}));c();}},
   tl:{title:"新增工地 / 會議紀錄",defs:{type:"site"},fields:[{k:"type",l:"類型",type:"select",opts:[["site","工地紀錄"],["meet","會議紀錄"]]},{k:"title",l:"標題 *",type:"text",ph:"紀錄標題"},{k:"date",l:"日期",type:"date"},{k:"note",l:"內容說明",type:"textarea",ph:"詳細說明..."}],save:(f,u,c)=>{if(!f.title?.trim())return;u(p=>({...p,timelines:[...p.timelines,{id:uid(),type:"site",date:todayISO(),...f}]}));c();}},
 };
 
@@ -2783,6 +2794,77 @@ function defectMessage(p,m,vendorName){
 }
 /* CREW-LOGIC-END */
 
+/* CASH-LOGIC-START */
+const DEFAULT_PERIODS=[["簽約款",5,""],["水電進場前",30,"水電"],["木作進場前",30,"木作"],["油漆進場前",30,"油漆"],["驗收尾款",5,"屋主驗收"]];
+const extraOk=e=>!!e.confirmed;
+/* 工程總額 = 工程合約金額 + 已書面確認的追加減（未確認不計入） */
+function engTotals(proj){
+  const eng=Number(proj.engAmt||0),ex=(proj.extras||[]).filter(extraOk);
+  const add=ex.filter(e=>Number(e.amt)>0).reduce((n,e)=>n+Number(e.amt),0);
+  const cut=ex.filter(e=>Number(e.amt)<0).reduce((n,e)=>n+Number(e.amt),0);
+  const pending=(proj.extras||[]).filter(e=>!extraOk(e));
+  return{eng,add,cut,total:eng+add+cut,pending,pendingAmt:pending.reduce((n,e)=>n+Number(e.amt||0),0)};
+}
+const msIdFor=(proj,key)=>{const m=(proj.milestones||[]).find(x=>key&&((x.title||"").includes(key)||(x.trade||"").includes(key)));return m?m.id:"";};
+function makeDefaultBilling(proj){return DEFAULT_PERIODS.map(([name,pct,key])=>({id:uid(),name,pct,msId:msIdFor(proj,key),date:"",billed:"",paid:"",note:""}));}
+/* 各期金額：前幾期四捨五入，比例合計 100% 時最後一期取尾差；已確認的減項由最後一期扣除 */
+function billingRows(proj){
+  const t=engTotals(proj),per=proj.billing||[];
+  const pctSum=per.reduce((n,b)=>n+Number(b.pct||0),0);
+  let used=0;
+  const plan=per.map((b,i)=>{
+    const last=i===per.length-1;
+    let amt=Math.round(t.eng*Number(b.pct||0)/100);
+    if(last&&pctSum===100)amt=t.eng-used;
+    used+=amt;
+    return{...b,kind:"plan",base:amt,amt:amt+(last?t.cut:0),cutNote:last&&t.cut?t.cut:0};
+  });
+  const extra=(proj.extras||[]).filter(e=>extraOk(e)&&Number(e.amt)>0).map(e=>({id:"x-"+e.id,extraId:e.id,kind:"extra",name:"追加款 "+e.title,pct:null,msId:"",date:e.confirmed,billed:e.billed||"",paid:e.paid||"",amt:Number(e.amt)}));
+  return[...plan,...extra];
+}
+const billState=b=>b.paid?"paid":b.billed?"billed":"todo";
+const BILL_L={todo:"未請款",billed:"已請款・待收",paid:"已收款"};
+function billExpDate(proj,b){const m=b.msId&&(proj.milestones||[]).find(x=>x.id===b.msId);return(m&&m.start)||b.date||"";}
+/* 已請款的期別帶入財務收入（唯讀） */
+function billingFinances(proj){
+  return billingRows(proj).filter(b=>b.billed).map(b=>({id:"b-"+b.id,type:"income",name:"工程款 "+b.name,amt:b.amt,status:b.paid?"paid":"unpaid",date:b.paid||b.billed,cat:"工程款",note:"",billing:true}));
+}
+/* 該請款（節點 3 個工作天內或已過、還沒請）與逾期（已請款超過 7 天未收） */
+function billingAlerts(projects,today){
+  let limit=today;for(let i=0;i<3;i++)limit=nextWorkday(limit);
+  const late=addCal(today,-7),out=[];
+  for(const p of projects.filter(x=>!x.archived)){
+    const t=engTotals(p);
+    for(const b of billingRows(p)){
+      const st=billState(b);
+      if(st==="todo"){const d=billExpDate(p,b);if(b.kind==="extra"||(t.eng>0&&d&&d<=limit))out.push({p,b,kind:"due",date:d});}
+      else if(st==="billed"&&b.billed<=late)out.push({p,b,kind:"late",date:b.billed});
+    }
+  }
+  return out.sort((a,b)=>(a.kind===b.kind?0:a.kind==="late"?-1:1)||String(a.date).localeCompare(String(b.date)));
+}
+function billMessage(p,b,payInfo){
+  const m=b.msId&&(p.milestones||[]).find(x=>x.id===b.msId);
+  const why=m&&m.start?"（"+m.title+"預計 "+shortDay(m.start)+"進場，依合約請款）":b.kind==="extra"?"（已書面確認之追加項目）":"（依合約約定）";
+  return[(p.owner||"業主")+"您好，","【"+p.name+"】"+b.name+"請款通知"+why,"本期金額：NT$"+fmtN(b.amt),"匯款資訊：",(payInfo||"").trim()||"（匯款資訊尚未設定）","款項匯入後麻煩跟我們說一聲，謝謝。"].join("\n");
+}
+/* 公司全案現金流：依月份彙整；沒有日期的另列「未排日期」 */
+function cashflowTable(projects){
+  const mon=d=>d?d.slice(0,7):"",rows=new Map();
+  const add=(d,k,n)=>{const key=mon(d)||"none";if(!rows.has(key))rows.set(key,{inPaid:0,inPlan:0,outPaid:0,outPlan:0});rows.get(key)[k]+=Number(n||0);};
+  for(const p of projects.filter(x=>!x.archived)){
+    for(const f of p.finances||[]){
+      const inc=f.type==="income";
+      add(f.date,inc?(f.status==="paid"?"inPaid":"inPlan"):(f.status==="paid"?"outPaid":"outPlan"),f.amt);
+    }
+    for(const b of billingRows(p)){const st=billState(b);if(st==="paid")add(b.paid,"inPaid",b.amt);else add(st==="billed"?b.billed:billExpDate(p,b),"inPlan",b.amt);}
+    for(const j of p.vendorJobs||[]){for(const x of j.pays||[])add(x.date,"outPaid",x.amt);const u=jobTotals(j).unpaid;if(u>0)add("","outPlan",u);}
+  }
+  const keys=[...rows.keys()].filter(k=>k!=="none").sort();if(rows.has("none"))keys.push("none");
+  return keys.map(k=>({k,...rows.get(k),net:rows.get(k).inPaid+rows.get(k).inPlan-rows.get(k).outPaid-rows.get(k).outPlan}));
+}
+/* CASH-LOGIC-END */
+
 const monoS={fontFamily:"'DM Mono',monospace",fontSize:".62rem",color:"var(--t3)"};
 const inputS={fontSize:16,border:"1px solid var(--b2)",borderRadius:6,padding:".35rem .5rem",background:"var(--sf2)",color:"var(--t1)",minWidth:0};
 const rowS={display:"flex",gap:".4rem",alignItems:"center",flexWrap:"wrap"};
@@ -3042,6 +3124,104 @@ function EntryAlerts({projects,vendors,selectProj}){
       <span style={{flex:1,minWidth:180,cursor:"pointer"}} onClick={()=>selectProj(p.id)}>{shortDay(m.start)}　{p.name}　{m.title}　<span style={{color:v?"var(--t2)":"var(--red)"}}>{v||"未指定工班"}</span></span>
       <button className="filt-btn" onClick={()=>setMsg(entryMessage(p,m,v))}>通知文字</button>
     </div>);})}
+  </div>);
+}
+
+/* 請款：各期、追加款、請款單文字、收款登記 */
+function BillingPanel({proj,upd,payInfo,setPayInfo}){
+  const [msg,setMsg]=useState(null),[eid,setEid]=useState(null),[form,setForm]=useState({}),[eng,setEng]=useState(null),[pi,setPi]=useState(null);
+  const t=engTotals(proj),rows=billingRows(proj),per=proj.billing||[],today=todayISO();
+  const pctSum=per.reduce((n,b)=>n+Number(b.pct||0),0);
+  const patch=(b,o)=>upd(p=>b.kind==="extra"?{...p,extras:(p.extras||[]).map(e=>e.id===b.extraId?{...e,...o}:e)}:{...p,billing:(p.billing||[]).map(x=>x.id===b.id?{...x,...o}:x)});
+  const doBill=b=>{patch(b,{billed:today});setMsg(billMessage(proj,{...b,billed:today},payInfo));};
+  const doPaid=b=>{if(window.confirm("確認已收到「"+b.name+"」NT$"+fmtN(b.amt)+"？"))patch(b,{billed:b.billed||today,paid:today});};
+  const undo=b=>{if(window.confirm("退回「"+b.name+"」上一個狀態？"))patch(b,b.paid?{paid:""}:{billed:""});};
+  const saveRow=()=>{upd(p=>({...p,billing:(p.billing||[]).map(x=>x.id===eid?{...x,name:form.name||x.name,pct:Number(form.pct||0),msId:form.msId||"",date:form.date||""}:x)}));setEid(null);};
+  const delRow=b=>{if(window.confirm("刪除「"+b.name+"」這一期？"))upd(p=>({...p,billing:(p.billing||[]).filter(x=>x.id!==b.id)}));};
+  const saveEng=()=>{upd(p=>({...p,engAmt:Number(eng)||0}));setEng(null);};
+  return(<>
+    {msg&&<MsgModal text={msg} close={()=>setMsg(null)}/>}
+    <div className="card" style={{padding:".9rem 1rem",marginBottom:"1rem"}}>
+      <div className="card-hd" style={{marginBottom:".5rem"}}>工程合約金額（五期請款的基準，不含設計費）</div>
+      {eng!==null?(<div style={rowS}><input type="number" autoFocus value={eng} onChange={e=>setEng(e.target.value)} style={{...inputS,flex:1}} placeholder="輸入工程合約金額"/><button className="btn-solid" onClick={saveEng}>儲存</button><button className="btn-ghost" onClick={()=>setEng(null)}>取消</button></div>)
+      :(<div style={{...rowS,cursor:"pointer"}} onClick={()=>setEng(t.eng?String(t.eng):"")}><span style={{fontSize:"1.2rem",fontWeight:700}}>{t.eng?"NT$"+fmtN(t.eng):<span style={{fontSize:".85rem",color:"var(--red)"}}>尚未設定，點此填寫</span>}</span><span style={monoS}>✎</span></div>)}
+      {t.eng>0&&<div style={{...monoS,marginTop:".5rem",lineHeight:1.8}}>已確認追加 +NT${fmtN(t.add)}　已確認減項 −NT${fmtN(Math.abs(t.cut))}　<b style={{color:"var(--t1)"}}>工程總額 NT${fmtN(t.total)}</b>
+        {t.pending.length>0&&<div style={{color:"var(--red)"}}>另有 {t.pending.length} 筆追加減未書面確認（NT${fmtN(Math.abs(t.pendingAmt))}），不計入</div>}</div>}
+    </div>
+    {(()=>{const old=(proj.finances||[]).filter(f=>f.type==="income"&&f.cat==="工程款");return old.length>0&&<div className="card" style={{padding:".7rem 1rem",marginBottom:"1rem",color:"var(--red)",fontSize:".82rem"}}>這案「收款項目」已手動登了 {old.length} 筆「工程款」收入（NT${fmtN(old.reduce((n,f)=>n+Number(f.amt||0),0))}）。若同時使用五期請款，收入會重複計算，請擇一。</div>;})()}
+    {t.eng>0&&per.length===0&&<div style={{marginBottom:"1rem"}}><button className="add-btn" onClick={()=>upd(p=>({...p,billing:makeDefaultBilling(p)}))}>建立預設五期（5/30/30/30/5）</button></div>}
+    {rows.length>0&&<div className="card">
+      {per.length>0&&pctSum!==100&&<div style={{color:"var(--red)",fontSize:".8rem",marginBottom:".5rem"}}>比例合計 {pctSum}%，不是 100%，最後一期不會自動補尾差。</div>}
+      {rows.map(b=>{
+        const st=billState(b),d=billExpDate(proj,b),m=b.msId&&(proj.milestones||[]).find(x=>x.id===b.msId),late=st==="billed"&&b.billed<=addCal(today,-7);
+        if(eid===b.id)return(<div key={b.id} style={{padding:".6rem 0",borderBottom:"1px solid var(--b1)"}}>
+          <div style={rowS}><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} style={{...inputS,flex:1,minWidth:120}} placeholder="期別名稱"/>
+            <input type="number" value={form.pct} onChange={e=>setForm({...form,pct:e.target.value})} style={{...inputS,width:70}}/><span>%</span></div>
+          <div style={{...rowS,marginTop:".4rem"}}><select value={form.msId} onChange={e=>setForm({...form,msId:e.target.value})} style={{...inputS,flex:1}}>
+            <option value="">不連進度表（手動填日期）</option>{(proj.milestones||[]).map(x=><option key={x.id} value={x.id}>{x.title}{x.start?"（"+shortDay(x.start)+"）":""}</option>)}</select>
+            <input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})} style={inputS}/></div>
+          <div className="modal-ft" style={{marginTop:".5rem"}}><button className="btn-ghost" onClick={()=>setEid(null)}>取消</button><button className="btn-solid" onClick={saveRow}>儲存</button></div>
+        </div>);
+        return(<div key={b.id} className="fin-item" style={{flexWrap:"wrap",rowGap:".4rem"}}>
+          <div className="fin-info"><div className="fin-name">{b.name}{b.pct!=null?" · "+b.pct+"%":""}</div>
+            <div className="fin-date"><span style={{color:late?"var(--red)":st==="paid"?"var(--done)":"inherit"}}>{BILL_L[st]}{late?"（逾期）":""}</span>
+              {st==="paid"?" · 收款 "+fmtD(b.paid):st==="billed"?" · 請款 "+fmtD(b.billed):d?" · "+(m?m.title+" ":"預計 ")+shortDay(d):" · 尚無預計日"}
+              {b.cutNote?" · 已扣減項 NT$"+fmtN(Math.abs(b.cutNote)):""}</div></div>
+          <div className="fin-r"><div className="fin-amt fin-in">NT${fmtN(b.amt)}</div></div>
+          <div style={{...rowS,width:"100%"}}>
+            {st==="todo"&&<button className="filt-btn" onClick={()=>doBill(b)}>標記已請款＋請款單文字</button>}
+            {st!=="todo"&&<button className="filt-btn" onClick={()=>setMsg(billMessage(proj,b,payInfo))}>請款單文字</button>}
+            {st!=="paid"&&<button className="filt-btn" onClick={()=>doPaid(b)}>已收款</button>}
+            {st!=="todo"&&<button className="filt-btn" onClick={undo.bind(null,b)}>退回</button>}
+            {b.kind==="plan"&&st==="todo"&&<button className="filt-btn" onClick={()=>{setEid(b.id);setForm({name:b.name,pct:b.pct,msId:b.msId||"",date:b.date||""});}}>編輯</button>}
+            {b.kind==="plan"&&st==="todo"&&<button className="filt-btn" onClick={()=>delRow(b)}>刪除</button>}
+          </div>
+        </div>);
+      })}
+    </div>}
+    {t.eng>0&&per.length>0&&<div style={{margin:".7rem 0"}}><button className="add-btn" onClick={()=>upd(p=>({...p,billing:[...(p.billing||[]),{id:uid(),name:"新增期別",pct:0,msId:"",date:"",billed:"",paid:"",note:""}]}))}>＋ 加一期</button></div>}
+    <div className="card" style={{padding:".9rem 1rem",marginTop:"1rem"}}>
+      <div className="card-hd" style={{marginBottom:".5rem"}}>公司匯款資訊（全公司共用，請款單文字會帶入）</div>
+      <textarea rows={3} value={pi===null?payInfo:pi} onChange={e=>setPi(e.target.value)} onBlur={()=>{if(pi!==null){setPayInfo(pi);setPi(null);}}} style={{...inputS,width:"100%"}} placeholder="戶名、銀行、帳號，由你自己填寫"/>
+    </div>
+  </>);
+}
+
+/* 首頁：該請款、逾期未收 */
+function BillingAlerts({projects,payInfo,selectProj}){
+  const [msg,setMsg]=useState(null);
+  const items=billingAlerts(projects,todayISO());
+  if(!items.length)return null;
+  return(<div className="card" style={{padding:".9rem 1rem",marginBottom:"1rem"}}>
+    {msg&&<MsgModal text={msg} close={()=>setMsg(null)}/>}
+    <div className="card-hd" style={{marginBottom:".4rem"}}>請款提醒</div>
+    {items.map(({p,b,kind,date})=>(<div key={p.id+b.id} style={{...rowS,fontSize:".84rem",padding:".25rem 0"}}>
+      <span style={{flex:1,minWidth:180,cursor:"pointer"}} onClick={()=>selectProj(p.id)}>
+        <b style={{color:kind==="late"?"var(--red)":"var(--acc)"}}>{kind==="late"?"逾期未收":"該請款"}</b>　{p.name}　{b.name}　NT${fmtN(b.amt)}　<span style={monoS}>{kind==="late"?"已請款 "+workdaysBetween(date,todayISO())+" 個工作天":date?shortDay(date):""}</span></span>
+      <button className="filt-btn" onClick={()=>setMsg(billMessage(p,b,payInfo))}>請款單文字</button>
+    </div>))}
+  </div>);
+}
+
+/* 公司全案現金流（按月） */
+function CashflowView({data}){
+  const rows=cashflowTable(data.projects),tot=rows.reduce((a,r)=>({inPaid:a.inPaid+r.inPaid,inPlan:a.inPlan+r.inPlan,outPaid:a.outPaid+r.outPaid,outPlan:a.outPlan+r.outPlan,net:a.net+r.net}),{inPaid:0,inPlan:0,outPaid:0,outPlan:0,net:0});
+  const th={textAlign:"right",padding:".4rem .5rem",fontWeight:600,whiteSpace:"nowrap"},td={textAlign:"right",padding:".4rem .5rem",whiteSpace:"nowrap"};
+  const cell=n=>n?fmtN(n):"–";
+  return(<div>
+    <div className="proj-hdr"><div className="proj-title">公司現金流</div><div className="proj-meta-row"><span className="proj-meta">進行中案件 · 已收／預計收、已付／預計付（NT$）</span></div></div>
+    <div className="card" style={{overflowX:"auto",padding:".6rem .8rem"}}>
+      {rows.length===0?<Empty text="尚無收支資料"/>:<table style={{width:"100%",borderCollapse:"collapse",fontSize:".84rem"}}>
+        <thead><tr style={{borderBottom:"1px solid var(--b2)"}}><th style={{...th,textAlign:"left"}}>月份</th><th style={th}>已收</th><th style={th}>預計收</th><th style={th}>已付</th><th style={th}>預計付</th><th style={th}>淨額</th></tr></thead>
+        <tbody>{rows.map(r=>(<tr key={r.k} style={{borderBottom:"1px solid var(--b1)"}}>
+          <td style={{...td,textAlign:"left"}}>{r.k==="none"?"未排日期":r.k.replace("-","年")+"月"}</td>
+          <td style={td}>{cell(r.inPaid)}</td><td style={td}>{cell(r.inPlan)}</td><td style={td}>{cell(r.outPaid)}</td><td style={td}>{cell(r.outPlan)}</td>
+          <td style={{...td,fontWeight:600,color:r.net<0?"var(--red)":"var(--done)"}}>{r.net<0?"−":""}{fmtN(Math.abs(r.net))}</td></tr>))}
+          <tr><td style={{...td,textAlign:"left",fontWeight:700}}>合計</td><td style={td}>{cell(tot.inPaid)}</td><td style={td}>{cell(tot.inPlan)}</td><td style={td}>{cell(tot.outPaid)}</td><td style={td}>{cell(tot.outPlan)}</td><td style={{...td,fontWeight:700,color:tot.net<0?"var(--red)":"var(--done)"}}>{tot.net<0?"−":""}{fmtN(Math.abs(tot.net))}</td></tr></tbody>
+      </table>}
+    </div>
+    <div className="qx-hint">預計收：還沒請款的期別依進度表節點日；已請款未收的依請款日。預計付：未付的工班款沒有日期，歸在「未排日期」。設計費等手動收入列依你填的日期。</div>
+    <div className="mobile-spacer"/>
   </div>);
 }
 
@@ -3616,6 +3796,7 @@ function TodayView({data,upd,selectProj}){
       <div className="proj-meta-row"><span className="proj-meta">{fmtMD(today)} 星期{WDAYS[new Date().getDay()]}{solarToLunar(today)?` · 農曆${solarToLunar(today).m}月${solarToLunar(today).d}`:""} · {openCount} 件待辦</span></div>
     </div>
     <EntryAlerts projects={data.projects} vendors={data.vendors||[]} selectProj={selectProj}/>
+    <BillingAlerts projects={data.projects} payInfo={data.payInfo||""} selectProj={selectProj}/>
     <WarrantyAlerts projects={data.projects} selectProj={selectProj}/>
     {/* 週列 */}
     <div className="card" style={{padding:".9rem 1rem"}}>
@@ -3706,8 +3887,10 @@ function App(){
   const [showCaseOverview,setShowCaseOverview]=useState(true);
   const [showToday,setShowToday]=useState(false);
   const [showVendors,setShowVendors]=useState(false);
+  const [showCash,setShowCash]=useState(false);
   const [sbOpen,setSbOpen]=useState(false);
   useEffect(()=>{if(showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived)setShowToday(false);},[showAllCal,showAllTodos,showAllMats,showTools,showCaseOverview,showArchived]);
+  useEffect(()=>{if(showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived||showToday)setShowCash(false);},[showAllCal,showAllTodos,showAllMats,showTools,showCaseOverview,showArchived,showToday]);
   const dataRef=useRef(null);
   const pidRef=useRef(null);
   pidRef.current=pid;
@@ -3760,8 +3943,8 @@ function App(){
   const updProj=useCallback((fn)=>{if(pid)updP(pid,fn);},[pid,updP]);
   const handleArchived=useCallback(()=>{setPid(null);setShowCaseOverview(true);},[]);
   const handleDeleted=useCallback((deletedId)=>{const r=dataRef.current.projects.filter(p=>p.id!==deletedId);setPid(r.length>0?r[0].id:null);setShowToday(false);setTab("overview");setShowAllCal(false);setShowAllTodos(false);setShowArchived(false);setShowAllMats(false);},[]);
-  const handleCreated=useCallback((newId)=>{setPid(newId);setShowToday(false);setTab("overview");setShowAllCal(false);setShowAllTodos(false);},[]);
-  const selectProj=useCallback((id)=>{setPid(id);setShowToday(false);setTab("overview");setShowAllCal(false);setShowAllTodos(false);setShowArchived(false);setShowAllMats(false);setShowCaseOverview(false);setSbOpen(false);},[]);
+  const handleCreated=useCallback((newId)=>{setShowCash(false);setPid(newId);setShowToday(false);setTab("overview");setShowAllCal(false);setShowAllTodos(false);},[]);
+  const selectProj=useCallback((id)=>{setShowCash(false);setPid(id);setShowToday(false);setTab("overview");setShowAllCal(false);setShowAllTodos(false);setShowArchived(false);setShowAllMats(false);setShowCaseOverview(false);setSbOpen(false);},[]);
 
   if(loadErr)return(<div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",height:"100vh",background:"#F2EFE9",fontFamily:"'Plus Jakarta Sans',sans-serif",gap:"1rem",padding:"1rem",textAlign:"center"}}>
     <div style={{fontFamily:"'DM Serif Display',serif",fontSize:"1.4rem",color:"#1C1A17"}}>無法讀取雲端資料</div>
@@ -3840,6 +4023,10 @@ function App(){
           <div className="sb-item" onClick={()=>{setShowVendors(true);setSbOpen(false);}}>
             <div className="sb-info"><div className="sb-name">工班名冊</div><div className="sb-sub">{(data.vendors||[]).length} 個工班</div></div>
           </div>
+          <div className={`sb-item${showCash?" on":""}`} onClick={()=>{setShowCash(true);setShowToday(false);setShowAllTodos(false);setShowAllCal(false);setShowAllMats(false);setShowTools(false);setShowCaseOverview(false);setShowArchived(false);setSbOpen(false);}}>
+            <span style={{fontSize:"1rem"}}>＄</span>
+            <div className="sb-info"><div className="sb-name">公司現金流</div><div className="sb-sub">收支預估</div></div>
+          </div>
           <div className={`sb-item${showToday?" on":""}`} onClick={()=>{setShowToday(true);setShowAllTodos(false);setShowAllCal(false);setShowAllMats(false);setShowTools(false);setShowCaseOverview(false);setShowArchived(false);setSbOpen(false);}}>
             <span style={{fontSize:"1rem"}}>◐</span>
             <div className="sb-info"><div className="sb-name">今日</div><div className="sb-sub">矩陣 · 時間軸</div></div>
@@ -3884,6 +4071,8 @@ function App(){
             <div style={{fontFamily:"'DM Mono',monospace",fontSize:".72rem",color:"var(--t3)",marginBottom:"1.6rem"}}>建立第一個設計案件</div>
             <button className="btn-solid" onClick={()=>setModal({type:"newProj",pid:null})} style={{padding:".7rem 2rem",fontSize:".88rem"}}>＋ 新增案件</button>
           </div>
+        ):showCash?(
+          <CashflowView data={data}/>
         ):showToday?(
           <TodayView data={data} upd={upd} selectProj={selectProj}/>
         ):showCaseOverview?(

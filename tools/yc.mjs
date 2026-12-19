@@ -24,7 +24,7 @@ const SKEY = 'sb_publishable_-ShQ0-R3viUcSxjy0o-oeA_GnPuB8_O'; // 公開金鑰
 const ENV_FILE = process.env.YC_ENV || path.join(os.homedir(), '.yc-studio', 'ai.env');
 const DEFAULT_BACKUP = 'H:/我的雲端硬碟/Claude ai/室內設計公司/02_公司AI工具/01_工程管理系統/備份';
 const MONEY_KEY = /amt|amount|price|cost|fee|budget|profit|margin|quote|pay|金額|單價|成本|毛利|報價/i;
-const MONEY_LIST = /^(finances|extras|vendorJobs)$/;
+const MONEY_LIST = /^(finances|extras|vendorJobs|billing)$/;
 
 class Fail extends Error {}
 const die = m => { throw new Fail(m); };
@@ -109,8 +109,45 @@ export function applyOps(v, ops) {
 // 工班與驗收規則（與網頁一致）
 const openDefects = m => (m.defects || []).filter(d => !d.fixed);
 const byId = list => new Map((list || []).map(x => [x.id, x]));
+// 請款規則（與網頁 CASH-LOGIC 一致）：工程總額 = 工程合約金額 + 已書面確認追加減；減項由最後一期扣除
+const extraOk = e => !!e.confirmed;
+export function engTotals(p) {
+  const eng = Number(p.engAmt || 0), ex = (p.extras || []).filter(extraOk);
+  const cut = ex.filter(e => Number(e.amt) < 0).reduce((n, e) => n + Number(e.amt), 0);
+  const add = ex.filter(e => Number(e.amt) > 0).reduce((n, e) => n + Number(e.amt), 0);
+  return { eng, add, cut, total: eng + add + cut };
+}
+export function billingRows(p) {
+  const t = engTotals(p), per = p.billing || [], pctSum = per.reduce((n, b) => n + Number(b.pct || 0), 0);
+  let used = 0;
+  const plan = per.map((b, i) => {
+    const last = i === per.length - 1;
+    let amt = Math.round(t.eng * Number(b.pct || 0) / 100);
+    if (last && pctSum === 100) amt = t.eng - used;
+    used += amt;
+    return { ...b, kind: 'plan', amt: amt + (last ? t.cut : 0) };
+  });
+  const extra = (p.extras || []).filter(e => extraOk(e) && Number(e.amt) > 0)
+    .map(e => ({ id: 'x-' + e.id, kind: 'extra', name: '追加款 ' + e.title, billed: e.billed || '', paid: e.paid || '', amt: Number(e.amt) }));
+  return [...plan, ...extra];
+}
 export function crewCheck(before, after) {
   const errors = [], accepts = [], oldM = byId(before.milestones), oldJ = byId(before.vendorJobs);
+  const oldB = byId(billingRows(before)), nowB = billingRows(after), oldX = byId(before.extras);
+  if (Number(after.engAmt || 0) !== Number(before.engAmt || 0)) accepts.push(`工程合約金額 NT$${Number(after.engAmt || 0)}`);
+  for (const x of after.extras || []) {
+    const o = oldX.get(x.id);
+    if (!x.confirmed !== !(o && o.confirmed)) accepts.push(`追加減「${x.title}」NT$${Number(x.amt)} 屋主書面確認${x.confirmed ? ' ' + x.confirmed : '「取消」'}`);
+    if ((x.billed || x.paid) && !x.confirmed) errors.push(`追加「${x.title}」未書面確認，不能請款或收款`);
+    if (x.paid && !x.billed) errors.push(`追加「${x.title}」要先有 billed（請款日）才能有 paid`);
+    if (o && o.confirmed && !x.confirmed && (o.billed || o.paid)) errors.push(`追加「${x.title}」已請款或收款，不能取消確認`);
+  }
+  for (const b of nowB) {
+    const o = oldB.get(b.id);
+    if (b.paid && !b.billed) errors.push(`「${b.name}」要先有 billed（請款日）才能有 paid`);
+    if (b.paid && b.paid !== (o && o.paid)) accepts.push(`「${b.name}」收款 NT$${b.amt} 於 ${b.paid}`);
+    else if (b.billed && b.billed !== (o && o.billed)) accepts.push(`「${b.name}」請款 NT$${b.amt} 於 ${b.billed}`);
+  }
   if (after.acceptDate && after.acceptDate !== before.acceptDate) accepts.push(`完工驗收日 ${after.acceptDate}`);
   for (const m of after.milestones || []) {
     if (!m.passed || (oldM.get(m.id)?.passed === m.passed && openDefects(m).length === openDefects(oldM.get(m.id)).length)) continue;
