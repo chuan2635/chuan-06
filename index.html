@@ -9,6 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="YC Studio">
 <meta name="theme-color" content="#1C1A17">
+<script>try{if(localStorage.getItem("yc-theme")==="glass")document.documentElement.classList.add("lg");}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Plus+Jakarta+Sans:wght@300;400;500;600&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
@@ -877,6 +878,101 @@ input,select,textarea{font-family:inherit;}
   .day-panel-date{font-size:1.3rem;}
 }
 @media(max-width:400px){.fin-h-grid{grid-template-columns:1fr;}}
+/* ===== LIQUID GLASS 主題（黑灰白）：只在 html.lg 底下生效，移除 class 即回到米色版 ===== */
+html.lg{
+  --bg:#050506; --sf:rgba(255,255,255,.07); --sf2:rgba(255,255,255,.05); --sf3:rgba(255,255,255,.10);
+  --nav:rgba(20,20,22,.45); --nav2:rgba(255,255,255,.07);
+  --dark:#E9E9EC; --dark2:#2A2A2D;
+  --acc:#F2F2F4; --acc2:#CFCFD4; --brass:#F2F2F4; --brass-lt:rgba(255,255,255,.12);
+  --t1:#F4F4F6; --t2:#B9B9C0; --t3:#8B8B94; --t4:#5A5A62;
+  --b1:rgba(255,255,255,.09); --b2:rgba(255,255,255,.16); --b3:rgba(255,255,255,.28);
+  --sh:0 10px 40px rgba(0,0,0,.45); --shm:0 18px 60px rgba(0,0,0,.55);
+  --done:#B9E6CB; --done-bg:rgba(185,230,203,.14);
+  --red:#FFB3B9; --red-bg:rgba(255,179,185,.14);
+  --amber:#F3DDA8; --amber-bg:rgba(243,221,168,.14);
+  --lg-fill:linear-gradient(145deg,rgba(255,255,255,.16),rgba(255,255,255,.05) 42%,rgba(255,255,255,.09));
+  --lg-spec:radial-gradient(130% 90% at 8% 0%,rgba(255,255,255,.26),rgba(255,255,255,0) 52%);
+  --lg-rim:0 12px 44px rgba(0,0,0,.5),inset 0 1.5px 0 rgba(255,255,255,.55),inset 1.5px 0 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.14),inset 0 0 26px rgba(255,255,255,.07);
+  --lg-blur:20px; --lg-blur-bar:26px; --lg-blur-modal:34px;
+  background:#050506 !important;color-scheme:dark;
+}
+html.lg body{background:transparent !important;color:var(--t1);}
+/* 流動光團：漸層本身就柔，不用 filter:blur；只動 transform（GPU） */
+html.lg body::before{content:"";position:fixed;inset:-25%;z-index:-1;pointer-events:none;will-change:transform;
+  background:
+   radial-gradient(30% 28% at 22% 24%,rgba(255,255,255,.55),transparent 72%),
+   radial-gradient(28% 32% at 80% 28%,rgba(215,215,225,.45),transparent 72%),
+   radial-gradient(34% 30% at 62% 84%,rgba(255,255,255,.40),transparent 72%),
+   radial-gradient(24% 26% at 30% 76%,rgba(150,150,160,.50),transparent 72%),
+   radial-gradient(22% 22% at 50% 50%,rgba(255,255,255,.24),transparent 72%);
+  animation:lgDrift 26s ease-in-out infinite alternate;}
+html.lg.lg-paused body::before{animation-play-state:paused;}
+@keyframes lgDrift{0%{transform:translate3d(-3%,-2%,0) rotate(0deg) scale(1);}50%{transform:translate3d(4%,3%,0) rotate(8deg) scale(1.08);}100%{transform:translate3d(-2%,5%,0) rotate(-6deg) scale(1.02);}}
+@media (prefers-reduced-motion:reduce){html.lg body::before{animation:none;}}
+
+/* 玻璃表面 */
+html.lg .hdr,html.lg .mobile-nav{background:var(--lg-spec),rgba(28,28,30,.42) !important;backdrop-filter:blur(var(--lg-blur-bar)) saturate(190%) brightness(1.08) !important;-webkit-backdrop-filter:blur(var(--lg-blur-bar)) saturate(190%) brightness(1.08) !important;border:0 !important;border-bottom:1px solid rgba(255,255,255,.16) !important;box-shadow:inset 0 -1px 0 rgba(255,255,255,.10),0 8px 30px rgba(0,0,0,.35) !important;}
+html.lg .mobile-nav{border-bottom:0 !important;border-top:1px solid rgba(255,255,255,.16) !important;}
+html.lg .card,html.lg .prog-card,html.lg .mat-card,html.lg .phc,html.lg .dash-stat,html.lg .dash-sec,html.lg .day-event-card,html.lg .fin-health,html.lg .fin-item,html.lg .cal-shell,html.lg .day-panel,html.lg .comm-item,html.lg .act-item,html.lg .pd-item,html.lg .ms-item-wrap{
+  background:var(--lg-spec),var(--lg-fill) !important;
+  backdrop-filter:blur(var(--lg-blur)) saturate(180%) brightness(1.1);-webkit-backdrop-filter:blur(var(--lg-blur)) saturate(180%) brightness(1.1);
+  border:1px solid rgba(255,255,255,.20) !important;box-shadow:var(--lg-rim) !important;border-radius:22px !important;}
+html.lg .modal{background:var(--lg-spec),rgba(34,34,37,.62) !important;backdrop-filter:blur(var(--lg-blur-modal)) saturate(200%) brightness(1.1) !important;-webkit-backdrop-filter:blur(var(--lg-blur-modal)) saturate(200%) brightness(1.1) !important;border:1px solid rgba(255,255,255,.24) !important;box-shadow:0 30px 90px rgba(0,0,0,.65),inset 0 1.5px 0 rgba(255,255,255,.6),inset 0 0 30px rgba(255,255,255,.08) !important;border-radius:28px !important;}
+html.lg .overlay{background:rgba(0,0,0,.45) !important;backdrop-filter:blur(12px) saturate(120%) !important;}
+html.lg aside,html.lg .sidebar{background:rgba(24,24,26,.38) !important;backdrop-filter:blur(var(--lg-blur-bar)) saturate(180%) !important;-webkit-backdrop-filter:blur(var(--lg-blur-bar)) saturate(180%) !important;border-right:1px solid rgba(255,255,255,.12) !important;}
+
+/* 控制項 */
+html.lg .btn-solid{background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(214,214,220,.92)) !important;color:#111 !important;border:1px solid rgba(255,255,255,.7) !important;box-shadow:0 6px 22px rgba(0,0,0,.4),inset 0 1px 0 #fff !important;border-radius:999px !important;}
+html.lg .btn-ghost,html.lg .hdr-btn,html.lg .add-btn,html.lg .filt-btn,html.lg .csv-btn,html.lg .meta-btn,html.lg .edit-toggle{background:rgba(255,255,255,.10) !important;color:var(--t1) !important;border:1px solid rgba(255,255,255,.22) !important;box-shadow:inset 0 1px 0 rgba(255,255,255,.35) !important;border-radius:999px !important;}
+html.lg .tab-btn{color:#B9B9C0 !important;}
+html.lg .tab-btn.on{color:#fff !important;border-bottom-color:#fff !important;text-shadow:0 0 16px rgba(255,255,255,.55);}
+html.lg .sb-name{color:rgba(244,244,246,.86) !important;}
+html.lg .sb-info>*:not(.sb-name){color:rgba(185,185,192,.75) !important;}
+html.lg .dash-stat-n,html.lg .fin-h-v,html.lg .prog-num{color:#fff !important;text-shadow:0 0 22px rgba(255,255,255,.5);}
+html.lg .prog-fill-bar,html.lg .fin-progress-fill,html.lg .phc-fill{background:linear-gradient(90deg,rgba(255,255,255,.55),#fff) !important;box-shadow:0 0 14px rgba(255,255,255,.55);}
+html.lg .prog-track,html.lg .fin-progress-track,html.lg .phc-track{background:rgba(255,255,255,.12) !important;box-shadow:inset 0 1px 2px rgba(0,0,0,.4);}
+html.lg input,html.lg select,html.lg textarea{background:rgba(255,255,255,.08) !important;color:var(--t1) !important;border:1px solid rgba(255,255,255,.20) !important;border-radius:14px !important;box-shadow:inset 0 1px 2px rgba(0,0,0,.35);}
+html.lg option{background:#222;color:#eee;}
+
+/* 黑白化：原 CSS 寫死的銅色 */
+html.lg .sb-create{color:#111 !important;background:linear-gradient(180deg,#fff,#d9d9de) !important;border-radius:999px !important;box-shadow:0 6px 22px rgba(0,0,0,.4),inset 0 1px 0 #fff !important;}
+html.lg .sb-create *{color:#111 !important;}
+html.lg .sb-brand-sys{color:rgba(255,255,255,.55) !important;border-color:rgba(255,255,255,.22) !important;}
+html.lg [class*="sb-"].on{color:#fff !important;background:rgba(255,255,255,.14) !important;border-color:rgba(255,255,255,.32) !important;box-shadow:inset 0 1px 0 rgba(255,255,255,.4) !important;}
+html.lg [class*="sb-"].on .sb-name,html.lg [class*="sb-"].on .sb-info{color:#fff !important;}
+html.lg [class*="sb-"].on span,html.lg [class*="sb-"].on .sb-ico{color:#fff !important;}
+html.lg .hdr-logo,html.lg .sb-brand-name{color:#fff !important;}
+html.lg .sb-logo,html.lg .hdr-mark{background:linear-gradient(180deg,#fff,#cfcfd5) !important;color:#111 !important;}
+html.lg span[style*="background: rgb(201, 146, 79)"]{background:linear-gradient(180deg,#fff,#cfcfd5) !important;color:#111 !important;box-shadow:inset 0 1px 0 #fff,0 4px 14px rgba(0,0,0,.4);}
+html.lg span[style*="border: 1px solid rgb(201, 146, 79)"]{color:#fff !important;border-color:rgba(255,255,255,.5) !important;}
+html.lg .cal-cell.wknd-cell{background:rgba(255,255,255,.15) !important;}
+html.lg .cal-cell.today-cell,html.lg .cal-cell.today-cell.sel-cell{background:rgba(255,255,255,.9) !important;}
+html.lg .cal-cell.today-cell *{color:#111 !important;}
+html.lg .cal-cell.sel-cell:not(.today-cell){outline:1.5px solid rgba(255,255,255,.7);}
+/* 資料色（寫死 inline）在深底提亮：只改玻璃版，米色版不受影響 */
+html.lg{--t4:#7A7A84;}
+html.lg .chk{color:#111;}
+html.lg span[style*="color: rgb(139, 64, 64)"]{color:#FFB3B9 !important;}
+html.lg span[style*="color: rgb(139, 96, 32)"]{color:#F3DDA8 !important;}
+html.lg span[style*="color: rgb(122, 96, 64)"]{color:#E6D2B0 !important;}
+html.lg span[style*="color: rgb(77, 122, 90)"]{color:#B9E6CB !important;}
+html.lg span[style*="color: rgb(154, 145, 132)"]{color:#C9C4BC !important;}
+/* 原本是「深色填底＋淺字」的元件：玻璃版 --dark 變淺，字改深色 */
+html.lg .filt-btn.on,html.lg .wk-n.today,html.lg .qx-ghost,html.lg [style*="background: var(--dark)"]{color:#111 !important;}
+html.lg .qx-ghost{background:rgba(240,240,244,.92);}
+html.lg .filt-btn.on{background:linear-gradient(180deg,#fff,#d9d9de) !important;border-color:#fff !important;color:#111 !important;}
+.theme-btn{font-size:.9rem;line-height:1;padding:.35rem .6rem;}
+@media(max-width:680px){
+  .hdr{padding:0 .7rem;}
+  .hdr-l{flex:0 1 auto;min-width:0;}
+  .hdr-r{min-width:0;overflow-x:auto;scrollbar-width:none;gap:.4rem;}
+  .hdr-r::-webkit-scrollbar{display:none;}
+  .hdr-btn{white-space:nowrap;flex-shrink:0;padding:.3rem .65rem;font-size:.74rem;}
+  .theme-btn .tl{display:none;}
+}
+
+/* 手機：降低模糊（長清單與電量），保留玻璃外觀 */
+@media(max-width:680px){html.lg{--lg-blur:10px;--lg-blur-bar:16px;--lg-blur-modal:20px;}}
 `;
 
 const Tag=({cfg,children})=><span style={{fontFamily:"'DM Mono',monospace",fontSize:".62rem",padding:".2rem .5rem",borderRadius:6,...cfg}}>{children}</span>;
@@ -3889,6 +3985,15 @@ function App(){
   const [showVendors,setShowVendors]=useState(false);
   const [showCash,setShowCash]=useState(false);
   const [sbOpen,setSbOpen]=useState(false);
+  const [glass,setGlass]=useState(()=>document.documentElement.classList.contains("lg"));
+  useEffect(()=>{
+    const el=document.documentElement;
+    el.classList.toggle("lg",glass);
+    try{localStorage.setItem("yc-theme",glass?"glass":"classic");}catch(e){}
+    const onVis=()=>el.classList.toggle("lg-paused",document.hidden);
+    document.addEventListener("visibilitychange",onVis);onVis();
+    return()=>document.removeEventListener("visibilitychange",onVis);
+  },[glass]);
   useEffect(()=>{if(showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived)setShowToday(false);},[showAllCal,showAllTodos,showAllMats,showTools,showCaseOverview,showArchived]);
   useEffect(()=>{if(showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived||showToday)setShowCash(false);},[showAllCal,showAllTodos,showAllMats,showTools,showCaseOverview,showArchived,showToday]);
   const dataRef=useRef(null);
@@ -3984,6 +4089,7 @@ function App(){
         <span className="hdr-date">{dateParts}</span>
         {typeof Notification!=="undefined"&&Notification.permission!=="granted"&&<button className="hdr-btn" style={{background:"var(--acc)",color:"var(--dark)",border:"none"}} onClick={async()=>{await Notification.requestPermission();if(data)requestAndCheckNotifications(data);}}>🔔 開啟通知</button>}
         <button className="hdr-btn" onClick={()=>{if(showToday||showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived){setShowToday(false);setShowAllCal(false);setShowAllTodos(false);setShowAllMats(false);setShowTools(false);setShowCaseOverview(false);setShowArchived(false);}else{setShowAllCal(true);}setSbOpen(false);}}>{showToday||showAllCal||showAllTodos||showAllMats||showTools||showCaseOverview||showArchived?"返回案件":"行事曆"}</button>
+        <button className="hdr-btn theme-btn" title={glass?"切回米色版":"切換玻璃版"} onClick={()=>setGlass(v=>!v)}>{glass?"◐":"◑"}<span className="tl">{glass?" 米色":" 玻璃"}</span></button>
         <button className="hdr-btn" onClick={exportAll}>匯出全部</button>
         <button className="hdr-btn" onClick={signOutAndReload}>登出</button>
       </div>
