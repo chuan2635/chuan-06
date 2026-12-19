@@ -24,7 +24,7 @@
 <div class="lg-bg" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
 <canvas class="lg-liquid" aria-hidden="true"></canvas>
 <script>
-/* 液態背景（彩虹金屬液體）：低解析度 metaball 場（畫布 1/5 解析度，CSS 放大），解析度低所以 CPU 負擔小。
+/* 液態背景（黑灰白金屬液體）：低解析度 metaball 場（畫布 1/5 解析度，CSS 放大），解析度低所以 CPU 負擔小。
    只在 html.lg 且 html.lg-liq 時執行；分頁隱藏、減少動態效果時停止。無外部函式庫。 */
 (function(){
   var cv=document.querySelector(".lg-liquid"),ctx=cv.getContext("2d"),root=document.documentElement;
@@ -38,7 +38,7 @@
     {r:.17,ax:.42,ay:.44,fx:.08,fy:.18,px:5.2,py:5.0,w:.29},
     {r:.11,ax:.48,ay:.36,fx:.26,fy:.12,px:3.3,py:0.9,w:.41}
   ];
-  var PAL=[[1,.36,.70],[.52,.34,1],[.24,.45,1],[.24,.90,.82]];
+  var PAL=[[.18,.18,.18],[.80,.80,.80],[.38,.38,.38],[.64,.64,.64]];
   var LX=-.5,LY=-.6,LZ=.62,ll=Math.sqrt(LX*LX+LY*LY+LZ*LZ);LX/=ll;LY/=ll;LZ/=ll;
   var HX=LX,HY=LY,HZ=LZ+1,hl=Math.sqrt(HX*HX+HY*HY+HZ*HZ);HX/=hl;HY/=hl;HZ/=hl;
   function size(){W=Math.max(24,Math.round(innerWidth/STEP));H=Math.max(24,Math.round(innerHeight/STEP));cv.width=W;cv.height=H;img=ctx.createImageData(W,H);}
@@ -58,14 +58,14 @@
       var df=nx*LX+ny*LY+nz*LZ;df=df<0?0:df;
       var sp=nx*HX+ny*HY+nz*HZ;sp=sp<0?0:sp;sp=Math.pow(sp,22);
       var rim=Math.pow(1-nz,2.2);
-      /* 彩虹金屬：用反射向量在「粉→紫→藍→青」四色之間取色（低頻，大片色塊），邊緣有細色帶 */
+      /* 金屬液體：用反射向量在「深灰→亮銀→中灰→淺銀」之間取色（低頻，大片明暗），邊緣有細明暗帶 */
       var fc=f>2.2?2.2:f,rx=2*nz*nx,ry=2*nz*ny;
       var u=.5+.5*Math.sin(6.2832*(rx*.42+ry*.30+fc*.05+s*.02));
       var u3=u*3,k0=u3|0;if(k0>2)k0=2;var ff=u3-k0;ff=ff*ff*(3-2*ff);
       var c0=PAL[k0],c1=PAL[k0+1],cr=c0[0]+(c1[0]-c0[0])*ff,cg=c0[1]+(c1[1]-c0[1])*ff,cb=c0[2]+(c1[2]-c0[2])*ff;
       var sh=.30+.42*df;
-      var rr=cr*sh+sp*.40+rim*.14,gg=cg*sh+sp*.40+rim*.14,bb=cb*sh+sp*.44+rim*.18;
-      rr=rr>.8?.8:rr;gg=gg>.8?.8:gg;bb=bb>.85?.85:bb;
+      var rr=cr*sh+sp*.40+rim*.14,gg=cg*sh+sp*.40+rim*.14,bb=cb*sh+sp*.40+rim*.14;
+      rr=rr>.8?.8:rr;gg=gg>.8?.8:gg;bb=bb>.8?.8:bb;
       d[p]=rr*255;d[p+1]=gg*255;d[p+2]=bb*255;d[p+3]=a*225;p+=4;}}
     ctx.putImageData(img,0,0);
   }
