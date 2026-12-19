@@ -21,6 +21,7 @@
 </style>
 </head>
 <body>
+<div class="lg-bg" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
 <div id="root"></div>
 <script type="text/babel" data-presets="react,env">
 const { useState, useEffect, useCallback, useRef } = React;
@@ -884,7 +885,7 @@ html.lg{
   --nav:rgba(20,20,22,.45); --nav2:rgba(255,255,255,.07);
   --dark:#E9E9EC; --dark2:#2A2A2D;
   --acc:#F2F2F4; --acc2:#CFCFD4; --brass:#F2F2F4; --brass-lt:rgba(255,255,255,.12);
-  --t1:#F4F4F6; --t2:#B9B9C0; --t3:#8B8B94; --t4:#5A5A62;
+  --t1:#F4F4F6; --t2:#D2D2D8; --t3:#B0B0BA; --t4:#5A5A62;
   --b1:rgba(255,255,255,.09); --b2:rgba(255,255,255,.16); --b3:rgba(255,255,255,.28);
   --sh:0 10px 40px rgba(0,0,0,.45); --shm:0 18px 60px rgba(0,0,0,.55);
   --done:#B9E6CB; --done-bg:rgba(185,230,203,.14);
@@ -897,24 +898,28 @@ html.lg{
   background:#050506 !important;color-scheme:dark;
 }
 html.lg body{background:transparent !important;color:var(--t1);}
-/* 流動光團：漸層本身就柔，不用 filter:blur；只動 transform（GPU） */
-html.lg body::before{content:"";position:fixed;inset:-25%;z-index:-1;pointer-events:none;will-change:transform;
-  background:
-   radial-gradient(30% 28% at 22% 24%,rgba(255,255,255,.55),transparent 72%),
-   radial-gradient(28% 32% at 80% 28%,rgba(215,215,225,.45),transparent 72%),
-   radial-gradient(34% 30% at 62% 84%,rgba(255,255,255,.40),transparent 72%),
-   radial-gradient(24% 26% at 30% 76%,rgba(150,150,160,.50),transparent 72%),
-   radial-gradient(22% 22% at 50% 50%,rgba(255,255,255,.24),transparent 72%);
-  animation:lgDrift 26s ease-in-out infinite alternate;}
-html.lg.lg-paused body::before{animation-play-state:paused;}
-@keyframes lgDrift{0%{transform:translate3d(-3%,-2%,0) rotate(0deg) scale(1);}50%{transform:translate3d(4%,3%,0) rotate(8deg) scale(1.08);}100%{transform:translate3d(-2%,5%,0) rotate(-6deg) scale(1.02);}}
-@media (prefers-reduced-motion:reduce){html.lg body::before{animation:none;}}
+/* 流動光團：5 個獨立圖層，各走各的路徑、速度與變形（只動 transform，GPU 合成） */
+.lg-bg{display:none;}
+html.lg .lg-bg{display:block;position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;}
+.lg-bg i{position:absolute;display:block;border-radius:50%;will-change:transform;backface-visibility:hidden;}
+.lg-bg i:nth-child(1){width:70vmax;height:70vmax;left:-12vmax;top:-18vmax;background:radial-gradient(closest-side,rgba(255,255,255,.36),rgba(255,255,255,.13) 55%,transparent 100%);animation:lgA 19s ease-in-out infinite alternate;}
+.lg-bg i:nth-child(2){width:62vmax;height:62vmax;right:-14vmax;top:-6vmax;background:radial-gradient(closest-side,rgba(220,220,232,.32),rgba(220,220,232,.11) 55%,transparent 100%);animation:lgB 27s ease-in-out infinite alternate;}
+.lg-bg i:nth-child(3){width:74vmax;height:74vmax;left:18vw;bottom:-30vmax;background:radial-gradient(closest-side,rgba(255,255,255,.30),rgba(255,255,255,.11) 55%,transparent 100%);animation:lgC 23s ease-in-out infinite alternate;}
+.lg-bg i:nth-child(4){width:52vmax;height:52vmax;left:-10vmax;bottom:-6vmax;background:radial-gradient(closest-side,rgba(150,150,165,.40),rgba(150,150,165,.14) 55%,transparent 100%);animation:lgD 31s ease-in-out infinite alternate;}
+.lg-bg i:nth-child(5){width:40vmax;height:40vmax;left:40vw;top:30vh;background:radial-gradient(closest-side,rgba(255,255,255,.20),rgba(255,255,255,.06) 60%,transparent 100%);animation:lgE 17s ease-in-out infinite alternate;}
+@keyframes lgA{0%{transform:translate3d(0,0,0) scale(1,1) rotate(0deg);}35%{transform:translate3d(32vw,14vh,0) scale(1.25,.8) rotate(40deg);}70%{transform:translate3d(14vw,38vh,0) scale(.85,1.3) rotate(110deg);}100%{transform:translate3d(46vw,8vh,0) scale(1.15,.9) rotate(180deg);}}
+@keyframes lgB{0%{transform:translate3d(0,0,0) scale(1,1) rotate(0deg);}30%{transform:translate3d(-34vw,22vh,0) scale(.8,1.25) rotate(-50deg);}65%{transform:translate3d(-12vw,46vh,0) scale(1.3,.85) rotate(-120deg);}100%{transform:translate3d(-40vw,12vh,0) scale(.95,1.15) rotate(-200deg);}}
+@keyframes lgC{0%{transform:translate3d(0,0,0) scale(1,1) rotate(0deg);}40%{transform:translate3d(-30vw,-24vh,0) scale(1.2,.85) rotate(-60deg);}75%{transform:translate3d(24vw,-34vh,0) scale(.85,1.25) rotate(70deg);}100%{transform:translate3d(-10vw,-18vh,0) scale(1.1,1) rotate(150deg);}}
+@keyframes lgD{0%{transform:translate3d(0,0,0) scale(1,1) rotate(0deg);}33%{transform:translate3d(40vw,-18vh,0) scale(1.3,.8) rotate(80deg);}66%{transform:translate3d(58vw,-40vh,0) scale(.8,1.2) rotate(160deg);}100%{transform:translate3d(24vw,-10vh,0) scale(1.15,.95) rotate(250deg);}}
+@keyframes lgE{0%{transform:translate3d(0,0,0) scale(1,1);}25%{transform:translate3d(-26vw,-22vh,0) scale(1.4,.75);}50%{transform:translate3d(22vw,-12vh,0) scale(.8,1.4);}75%{transform:translate3d(-14vw,26vh,0) scale(1.3,.85);}100%{transform:translate3d(28vw,18vh,0) scale(.9,1.2);}}
+html.lg.lg-paused .lg-bg i{animation-play-state:paused;}
+@media (prefers-reduced-motion:reduce){.lg-bg i{animation:none !important;}}
 
 /* 玻璃表面 */
 html.lg .hdr,html.lg .mobile-nav{background:var(--lg-spec),rgba(28,28,30,.42) !important;backdrop-filter:blur(var(--lg-blur-bar)) saturate(190%) brightness(1.08) !important;-webkit-backdrop-filter:blur(var(--lg-blur-bar)) saturate(190%) brightness(1.08) !important;border:0 !important;border-bottom:1px solid rgba(255,255,255,.16) !important;box-shadow:inset 0 -1px 0 rgba(255,255,255,.10),0 8px 30px rgba(0,0,0,.35) !important;}
 html.lg .mobile-nav{border-bottom:0 !important;border-top:1px solid rgba(255,255,255,.16) !important;}
 html.lg .card,html.lg .prog-card,html.lg .mat-card,html.lg .phc,html.lg .dash-stat,html.lg .dash-sec,html.lg .day-event-card,html.lg .fin-health,html.lg .fin-item,html.lg .cal-shell,html.lg .day-panel,html.lg .comm-item,html.lg .act-item,html.lg .pd-item,html.lg .ms-item-wrap{
-  background:var(--lg-spec),var(--lg-fill),rgba(12,12,14,.42) !important;
+  background:var(--lg-spec),var(--lg-fill),rgba(8,8,10,.62) !important;
   backdrop-filter:blur(var(--lg-blur)) saturate(180%) brightness(1.0);-webkit-backdrop-filter:blur(var(--lg-blur)) saturate(180%) brightness(1.0);
   border:1px solid rgba(255,255,255,.20) !important;box-shadow:var(--lg-rim) !important;border-radius:22px !important;}
 html.lg .modal{background:var(--lg-spec),rgba(34,34,37,.62) !important;backdrop-filter:blur(var(--lg-blur-modal)) saturate(200%) brightness(1.1) !important;-webkit-backdrop-filter:blur(var(--lg-blur-modal)) saturate(200%) brightness(1.1) !important;border:1px solid rgba(255,255,255,.24) !important;box-shadow:0 30px 90px rgba(0,0,0,.65),inset 0 1.5px 0 rgba(255,255,255,.6),inset 0 0 30px rgba(255,255,255,.08) !important;border-radius:28px !important;}
@@ -975,7 +980,7 @@ html.lg :is(.card,.dash-sec,.fin-health,.cal-shell,.day-panel) :is(.ms-item-wrap
 }
 
 /* 手機：降低模糊（長清單與電量），保留玻璃外觀 */
-@media(max-width:680px){html.lg{--lg-blur:10px;--lg-blur-bar:16px;--lg-blur-modal:20px;}}
+@media(max-width:680px){html.lg{--lg-blur:10px;--lg-blur-bar:16px;--lg-blur-modal:20px;} .lg-bg i{opacity:.6;}}
 `;
 
 const Tag=({cfg,children})=><span style={{fontFamily:"'DM Mono',monospace",fontSize:".62rem",padding:".2rem .5rem",borderRadius:6,...cfg}}>{children}</span>;
