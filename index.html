@@ -73,18 +73,75 @@
       var sh=.20+.60*df,v=cc*sh+sp*.60+rim*.30;v=v>.72?.72:v;
       var c=v*255;d[p]=c;d[p+1]=c;d[p+2]=c;d[p+3]=a*225;p+=4;}}
     ctx.putImageData(img,0,0);
+    if(window.__lgLens)window.__lgLens(img.data,W,H);
   }
   function loop(t){raf=requestAnimationFrame(loop);if(t-last<1000/FPS)return;last=t;frame(t);}
   function want(){return root.classList.contains("lg")&&root.classList.contains("lg-liq")&&!document.hidden;}
   function sync(){
     var w=want();
     if(w&&!running){size();running=true;if(mq.matches){frame(6000);}else{last=0;raf=requestAnimationFrame(loop);}}
-    else if(!w&&running){running=false;cancelAnimationFrame(raf);}
+    else if(!w&&running){running=false;cancelAnimationFrame(raf);if(window.__lgLensOff)window.__lgLensOff();}
   }
   new MutationObserver(sync).observe(root,{attributes:true,attributeFilter:["class"]});
   document.addEventListener("visibilitychange",sync);
   addEventListener("resize",function(){if(running){size();if(mq.matches)frame(6000);}});
   sync();
+})();
+</script>
+<script>
+/* 玻璃鏡片實驗：頂欄按鈕邊緣折射液體背景（自寫，無外部程式庫，Safari 可用）。
+   由液體背景每一格繪製後呼叫；只算按鈕範圍的畫素。 */
+(function(){
+  var hdr=null,lc=null,lx=null,im=null,root=document.documentElement;
+  function ensure(){
+    var h=document.querySelector(".hdr");if(!h)return false;
+    if(h!==hdr){hdr=h;lc=null;}
+    if(!lc){lc=document.createElement("canvas");lc.className="lg-lens";lc.setAttribute("aria-hidden","true");hdr.appendChild(lc);lx=lc.getContext("2d");im=null;}
+    return true;
+  }
+  function off(){root.classList.remove("lg-lens-on");if(lx&&lc)lx.clearRect(0,0,lc.width,lc.height);}
+  window.__lgLensOff=off;
+  window.__lgLens=function(d,W,H){
+    if(!ensure()){return;}
+    var S=Math.min(window.devicePixelRatio||1,2),hr=hdr.getBoundingClientRect();
+    var cw=Math.round(hr.width*S),ch=Math.round(hr.height*S);
+    if(lc.width!==cw||lc.height!==ch||!im){lc.width=cw;lc.height=ch;im=lx.createImageData(cw,ch);}
+    var o=im.data;o.fill(0);
+    var iw=window.innerWidth,ih=window.innerHeight,bs=hdr.querySelectorAll(".hdr-r .hdr-btn"),clip=hdr.querySelector(".hdr-r"),cr=clip?clip.getBoundingClientRect():hr;
+    function L(x,y){ /* 視窗座標 → 液體背景亮度（疊在黑底上），雙線性取樣 */
+      var u=x/iw*W-.5,v=y/ih*H-.5;if(u<0)u=0;else if(u>W-1.001)u=W-1.001;if(v<0)v=0;else if(v>H-1.001)v=H-1.001;
+      var x0=u|0,y0=v|0,fx=u-x0,fy=v-y0,i=(y0*W+x0)*4,j=i+W*4;
+      var a=d[i]*d[i+3],b=d[i+4]*d[i+7],c=d[j]*d[j+3],e=d[j+4]*d[j+7];
+      return ((a*(1-fx)+b*fx)*(1-fy)+(c*(1-fx)+e*fx)*fy)/65025;
+    }
+    for(var k=0;k<bs.length;k++){
+      var r=bs[k].getBoundingClientRect();if(r.width<4||r.height<4)continue;
+      var h=r.height,Rr=h/2,cx=r.left+r.width/2,cy=r.top+h/2,hw=r.width/2-Rr,B=Math.min(h*.5,10);
+      var x0=Math.max(r.left,cr.left),x1=Math.min(r.right,cr.right);if(x1<=x0)continue;
+      var ya=Math.floor((r.top-hr.top-1)*S),yb=Math.ceil((r.bottom-hr.top+1)*S),xa=Math.floor((x0-hr.left-1)*S),xb=Math.ceil((x1-hr.left+1)*S);
+      if(ya<0)ya=0;if(xa<0)xa=0;if(yb>ch)yb=ch;if(xb>cw)xb=cw;
+      for(var py=ya;py<yb;py++){for(var px=xa;px<xb;px++){
+        var X=hr.left+(px+.5)/S,Y=hr.top+(py+.5)/S;
+        if(X<cr.left||X>cr.right)continue;
+        var ddx=X-cx,adx=ddx<0?-ddx:ddx;adx=adx-hw;if(adx<0)adx=0;
+        var ddy=Y-cy,dist=Math.sqrt(adx*adx+ddy*ddy),sd=dist-Rr;
+        var al=.5-sd;if(al<=0)continue;if(al>1)al=1;
+        var e=-sd;if(e<0)e=0;var t=1-e/B;if(t<0)t=0;
+        var nx=0,ny=0;if(dist>.001){nx=(ddx<0?-adx:adx)/dist;ny=ddy/dist;}
+        var t2=t*t,kk=t2*11;
+        /* 邊緣折射：從更內側取樣；中間輕微放大 */
+        var sx=cx+(X-cx)*.93-nx*kk,sy=cy+(Y-cy)*.93-ny*kk;
+        var v=L(sx,sy)*.70+.06;
+        var spec=-(nx*.62+ny*.78);spec=spec<0?0:spec;spec=spec*spec;spec=spec*spec*spec;
+        var fres=t2*t*.30,lowSh=ny>0?ny*t2*.16:0;
+        v=v+fres+spec*t2*.70-lowSh;
+        if(v>.78)v=.78;if(v<0)v=0;
+        var q=(py*cw+px)*4,c=v*255;o[q]=c;o[q+1]=c;o[q+2]=c;o[q+3]=al*255;
+      }}
+    }
+    lx.putImageData(im,0,0);
+    root.classList.add("lg-lens-on");
+  };
 })();
 </script>
 <div id="root"></div>
@@ -966,6 +1023,9 @@ html.lg body{background:transparent !important;color:var(--t1);}
 /* 流動光團：5 個獨立圖層，各走各的路徑、速度與變形（只動 transform，GPU 合成） */
 .lg-bg{display:none;}
 .lg-liquid{display:none;}
+.lg-lens{display:none;}
+html.lg.lg-liq .lg-lens{display:block;position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:0;}
+html.lg.lg-liq.lg-lens-on .hdr-r .hdr-btn{position:relative;z-index:1;background:transparent !important;border-color:transparent !important;box-shadow:none !important;text-shadow:0 1px 3px rgba(0,0,0,.55);}
 html.lg.lg-liq .lg-liquid{display:block;position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;}
 html.lg.lg-liq .lg-bg{display:none;}
 html.lg .lg-bg{display:block;position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;}
