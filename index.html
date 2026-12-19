@@ -914,8 +914,8 @@ html.lg.lg-paused body::before{animation-play-state:paused;}
 html.lg .hdr,html.lg .mobile-nav{background:var(--lg-spec),rgba(28,28,30,.42) !important;backdrop-filter:blur(var(--lg-blur-bar)) saturate(190%) brightness(1.08) !important;-webkit-backdrop-filter:blur(var(--lg-blur-bar)) saturate(190%) brightness(1.08) !important;border:0 !important;border-bottom:1px solid rgba(255,255,255,.16) !important;box-shadow:inset 0 -1px 0 rgba(255,255,255,.10),0 8px 30px rgba(0,0,0,.35) !important;}
 html.lg .mobile-nav{border-bottom:0 !important;border-top:1px solid rgba(255,255,255,.16) !important;}
 html.lg .card,html.lg .prog-card,html.lg .mat-card,html.lg .phc,html.lg .dash-stat,html.lg .dash-sec,html.lg .day-event-card,html.lg .fin-health,html.lg .fin-item,html.lg .cal-shell,html.lg .day-panel,html.lg .comm-item,html.lg .act-item,html.lg .pd-item,html.lg .ms-item-wrap{
-  background:var(--lg-spec),var(--lg-fill) !important;
-  backdrop-filter:blur(var(--lg-blur)) saturate(180%) brightness(1.1);-webkit-backdrop-filter:blur(var(--lg-blur)) saturate(180%) brightness(1.1);
+  background:var(--lg-spec),var(--lg-fill),rgba(12,12,14,.42) !important;
+  backdrop-filter:blur(var(--lg-blur)) saturate(180%) brightness(1.0);-webkit-backdrop-filter:blur(var(--lg-blur)) saturate(180%) brightness(1.0);
   border:1px solid rgba(255,255,255,.20) !important;box-shadow:var(--lg-rim) !important;border-radius:22px !important;}
 html.lg .modal{background:var(--lg-spec),rgba(34,34,37,.62) !important;backdrop-filter:blur(var(--lg-blur-modal)) saturate(200%) brightness(1.1) !important;-webkit-backdrop-filter:blur(var(--lg-blur-modal)) saturate(200%) brightness(1.1) !important;border:1px solid rgba(255,255,255,.24) !important;box-shadow:0 30px 90px rgba(0,0,0,.65),inset 0 1.5px 0 rgba(255,255,255,.6),inset 0 0 30px rgba(255,255,255,.08) !important;border-radius:28px !important;}
 html.lg .overlay{background:rgba(0,0,0,.45) !important;backdrop-filter:blur(12px) saturate(120%) !important;}
@@ -961,11 +961,14 @@ html.lg span[style*="color: rgb(154, 145, 132)"]{color:#C9C4BC !important;}
 html.lg .filt-btn.on,html.lg .wk-n.today,html.lg .qx-ghost,html.lg [style*="background: var(--dark)"]{color:#111 !important;}
 html.lg .qx-ghost{background:rgba(240,240,244,.92);}
 html.lg .filt-btn.on{background:linear-gradient(180deg,#fff,#d9d9de) !important;border-color:#fff !important;color:#111 !important;}
+/* 卡片裡的卡片：不再疊第二層模糊（會變成一塊淺灰），只留淡底 */
+html.lg :is(.card,.dash-sec,.fin-health,.cal-shell,.day-panel) :is(.ms-item-wrap,.comm-item,.act-item,.pd-item,.fin-item,.day-event-card,.mat-card){backdrop-filter:none !important;-webkit-backdrop-filter:none !important;background:rgba(255,255,255,.05) !important;box-shadow:inset 0 1px 0 rgba(255,255,255,.16) !important;border:1px solid rgba(255,255,255,.12) !important;border-radius:16px !important;}
 .theme-btn{font-size:.9rem;line-height:1;padding:.35rem .6rem;}
 @media(max-width:680px){
   .hdr{padding:0 .7rem;}
-  .hdr-l{flex:0 1 auto;min-width:0;}
-  .hdr-r{min-width:0;overflow-x:auto;scrollbar-width:none;gap:.4rem;}
+  .hdr-l{flex:0 0 auto;gap:.6rem;}
+  .hdr-logo>span:nth-child(2),.hdr-div,.hdr-proj{display:none;}
+  .hdr-r{flex:1 1 0;min-width:0;overflow-x:auto;scrollbar-width:none;gap:.4rem;margin-left:.6rem;}
   .hdr-r::-webkit-scrollbar{display:none;}
   .hdr-btn{white-space:nowrap;flex-shrink:0;padding:.3rem .65rem;font-size:.74rem;}
   .theme-btn .tl{display:none;}
@@ -1879,9 +1882,9 @@ function FinanceTab({proj,upd,openModal,vendors,payInfo,setPayInfo}){
         </div>
         {engT.eng<=0&&<div style={{fontSize:".75rem",color:"#D4C080",padding:".3rem 0"}}>預計毛利：請先到「請款」填工程合約金額</div>}
         {engT.eng>0&&<>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:".3rem 0"}}>
-            <span style={{fontSize:".78rem",color:"rgba(255,255,255,.4)",whiteSpace:"nowrap"}}>預計毛利（工程總額 NT${fmtN(engT.total)} − 工班與其他支出）</span>
-            <span style={{fontSize:".9rem",fontWeight:600,color:projProfit>=0?"#A8C8A8":"#C89090"}}>NT${fmtN(projProfit)}</span>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:".6rem",padding:".3rem 0"}}>
+            <span style={{fontSize:".78rem",color:"rgba(255,255,255,.4)",flex:"1 1 0",minWidth:0}}>預計毛利（工程總額 NT${fmtN(engT.total)} − 工班與其他支出）</span>
+            <span style={{fontSize:".9rem",fontWeight:600,flexShrink:0,color:projProfit>=0?"#A8C8A8":"#C89090"}}>NT${fmtN(projProfit)}</span>
           </div>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:".3rem 0"}}>
             <span style={{fontSize:".78rem",color:"rgba(255,255,255,.4)",whiteSpace:"nowrap"}}>毛利率</span>
