@@ -24,54 +24,45 @@
 <div class="lg-bg" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
 <canvas class="lg-liquid" aria-hidden="true"></canvas>
 <script>
-/* 液態背景（黑灰白金屬液體）：低解析度 metaball 場（畫布 1/5 解析度，CSS 放大），解析度低所以 CPU 負擔小。
+/* 液態背景（黑底銀灰液態金屬）：黑底＋大片銀灰亮面，亮面邊緣有亮線、斜面有細長反光；以兩層低頻波的高度場做出緩慢流動。
    只在 html.lg 且 html.lg-liq 時執行；分頁隱藏、減少動態效果時停止。無外部函式庫。 */
 (function(){
   var cv=document.querySelector(".lg-liquid"),ctx=cv.getContext("2d"),root=document.documentElement;
-  var STEP=5,FPS=30,W=0,H=0,img=null,raf=0,last=0,running=false;
+  var STEP=5,FPS=30,W=0,H=0,GW=0,HG=null,img=null,raf=0,last=0,running=false;
   var mq=window.matchMedia?window.matchMedia("(prefers-reduced-motion: reduce)"):{matches:false};
-  var B=[ // r:半徑比例, ax/ay:軌跡幅度, fx/fy:速度(rad/s), px/py:相位, w:脈動
-    {r:.20,ax:.40,ay:.34,fx:.17,fy:.13,px:0.0,py:1.1,w:.31},
-    {r:.16,ax:.44,ay:.40,fx:.11,fy:.21,px:2.1,py:0.4,w:.27},
-    {r:.22,ax:.36,ay:.42,fx:.19,fy:.09,px:4.0,py:2.6,w:.23},
-    {r:.13,ax:.46,ay:.38,fx:.23,fy:.16,px:1.3,py:3.9,w:.37},
-    {r:.17,ax:.42,ay:.44,fx:.08,fy:.18,px:5.2,py:5.0,w:.29},
-    {r:.11,ax:.48,ay:.36,fx:.26,fy:.12,px:3.3,py:0.9,w:.41}
-  ];
-  var PAL=[[.16,.16,.16],[.86,.86,.86],[.34,.34,.34],[.68,.68,.68]];
-  var LX=-.5,LY=-.6,LZ=.62,ll=Math.sqrt(LX*LX+LY*LY+LZ*LZ);LX/=ll;LY/=ll;LZ/=ll;
+  var LX=-.5,LY=-.62,LZ=.6,ll=Math.sqrt(LX*LX+LY*LY+LZ*LZ);LX/=ll;LY/=ll;LZ/=ll;
   var HX=LX,HY=LY,HZ=LZ+1,hl=Math.sqrt(HX*HX+HY*HY+HZ*HZ);HX/=hl;HY/=hl;HZ/=hl;
-  /* 解析度依畫面大小自動決定：目標約 4.5 萬個畫素（手機約 3px/格，桌面 4~7px/格） */
+  /* 解析度依畫面大小自動決定：目標約 4 萬格（手機約 3px/格，桌面 4~7px/格） */
   function size(){
-    var area=innerWidth*innerHeight;STEP=Math.min(7,Math.max(3,Math.round(Math.sqrt(area/45000))));
-    W=Math.max(24,Math.round(innerWidth/STEP));H=Math.max(24,Math.round(innerHeight/STEP));cv.width=W;cv.height=H;img=ctx.createImageData(W,H);
+    var area=innerWidth*innerHeight;STEP=Math.min(7,Math.max(3,Math.round(Math.sqrt(area/40000))));
+    W=Math.max(24,Math.round(innerWidth/STEP));H=Math.max(24,Math.round(innerHeight/STEP));cv.width=W;cv.height=H;
+    img=ctx.createImageData(W,H);GW=W+2;HG=new Float32Array(GW*(H+2));
   }
+  function sm(a,b,x){x=(x-a)/(b-a);x=x<0?0:x>1?1:x;return x*x*(3-2*x);}
   function frame(t){
-    var s=t/1000,S=Math.sqrt(W*H),n=B.length,bx=[],by=[],bR=[],bI=[],i,x,y,Rm=0;
-    for(i=0;i<n;i++){var b=B[i];
-      bx[i]=W*(.5+b.ax*Math.sin(s*b.fx+b.px)+.07*Math.sin(s*b.fx*2.3+b.py));
-      by[i]=H*(.5+b.ay*Math.sin(s*b.fy+b.py)+.07*Math.cos(s*b.fy*1.9+b.px));
-      var R=S*b.r*(1+.2*Math.sin(s*b.w+b.px))*1.85;bR[i]=R;bI[i]=1/(R*R);Rm+=R;}
-    Rm/=n;var kk=.50;
-    var d=img.data,p=0;
-    for(y=0;y<H;y++){for(x=0;x<W;x++){
-      /* 有限範圍的平滑核 w=(1-q)^3：球心是平的（沒有尖點），邊界連續到二階 */
-      var f=0,gx=0,gy=0;
-      for(i=0;i<n;i++){var dx=x-bx[i],dy=y-by[i],q=(dx*dx+dy*dy)*bI[i];
-        if(q<1){var tt=1-q;f+=tt*tt*tt;var gk=-6*tt*tt/bR[i];gx+=gk*dx;gy+=gk*dy;}}
-      var a=(f-.30)/.14;a=a<0?0:a>1?1:a;a=a*a*(3-2*a);
-      if(a<=0){d[p+3]=0;p+=4;continue;}
-      var m=Math.sqrt(gx*gx+gy*gy)*kk,nzl=1/Math.sqrt(1+m*m),nx=-gx*kk*nzl,ny=-gy*kk*nzl,nz=nzl;
-      var df=.5+.5*(nx*LX+ny*LY+nz*LZ);df=df*df;
-      var sp=nx*HX+ny*HY+nz*HZ;sp=sp<0?0:sp;sp=sp*sp;sp=sp*sp;
-      var rim=Math.pow(1-nz,2.2);
-      /* 金屬液體：用反射向量＋場值（純量項避免鞍點處色帶匯聚成尖點）在深灰→亮銀之間取色 */
-      var rx=2*nz*nx,ry=2*nz*ny;
-      var ph=ry*2.4+rx*.9+f*.45+.55,u=.62*(.5+.5*Math.tanh(ph*1.6))+.38*(.5+.5*Math.sin(rx*2.4+f*1.6+.8+.3*Math.sin(s*.2)));
-      var u3=u*3,k0=u3|0;if(k0>2)k0=2;var ff=u3-k0;ff=ff*ff*(3-2*ff);
-      var c0=PAL[k0],c1=PAL[k0+1],cc=c0[0]+(c1[0]-c0[0])*ff;
-      var sh=.20+.60*df,v=cc*sh+sp*.60+rim*.30;v=v>.72?.72:v;
-      var c=v*255;d[p]=c;d[p+1]=c;d[p+2]=c;d[p+3]=a*225;p+=4;}}
+    var s=t/1000*.2,unit=Math.min(W,H)*.9,i,j,c;
+    /* 1) 高度場：兩層相互牽動的低頻波（domain warp），每格只算一次 */
+    for(j=0;j<H+2;j++){var v=(j-1)/unit;
+      for(i=0;i<GW;i++){var u=(i-1)/unit;
+        var wx=u+.42*Math.sin(1.9*v+.8*s+.9*Math.sin(1.3*u-.5*s));
+        var wy=v+.42*Math.sin(1.6*u-.7*s+.9*Math.sin(1.1*v+.4*s));
+        HG[j*GW+i]=.55*Math.sin(3.1*wx+1.7*wy+.5*s)+.45*Math.sin(2.2*wy-1.9*wx-.4*s+1);}}
+    /* 2) 著色：黑底＋銀灰亮面＋亮面邊緣亮線＋斜面細長反光 */
+    var d=img.data,p=0,k=unit*.5;
+    for(j=1;j<=H;j++){for(i=1;i<=W;i++){
+      c=j*GW+i;var h=HG[c],gx=(HG[c+1]-HG[c-1])*k,gy=(HG[c+GW]-HG[c-GW])*k;
+      var sl=Math.sqrt(gx*gx+gy*gy);
+      var nn=1/Math.sqrt(1+sl*sl*.55),nx=-gx*.74*nn,ny=-gy*.74*nn,nz=nn;
+      var df=.5+.5*(nx*LX+ny*LY+nz*LZ);
+      var sp=nx*HX+ny*HY+nz*HZ;sp=sp<0?0:sp;sp=sp*sp;sp=sp*sp;sp=sp*sp;sp=sp*sp;
+      var pool=sm(.12,.30,h);
+      var pv=.20+.22*df;                                   /* 亮面：銀灰，順光處較亮 */
+      var ripple=.5+.5*Math.sin(h*13+s*.8);ripple=ripple*ripple;ripple=ripple*ripple*ripple;
+      var rim=(h-.21)/.05;rim=Math.exp(-rim*rim)*(.30+.5*sm(.2,1.3,sl));
+      var dv=.025+sp*.62*sm(.15,1.0,sl)+ripple*.30*sm(.25,1.2,sl); /* 黑底：只在斜面出現細亮反光 */
+      var v2=dv+(pv-dv)*pool+rim*.38;
+      v2=v2>.72?.72:v2;
+      var q=v2*255;d[p]=q;d[p+1]=q;d[p+2]=q;d[p+3]=255;p+=4;}}
     ctx.putImageData(img,0,0);
     if(window.__lgLens)window.__lgLens(img.data,W,H);
   }
