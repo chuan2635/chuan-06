@@ -94,7 +94,6 @@
       var a=d[i]*d[i+3],b=d[i+4]*d[i+7],c=d[j]*d[j+3],e=d[j+4]*d[j+7];
       return ((a*(1-fx)+b*fx)*(1-fy)+(c*(1-fx)+e*fx)*fy)/65025;};}
   function header(L){
-    if(window.innerWidth>680){offHdr();return;} /* 桌面：頂欄為深色實底，不做鏡片 */
     var h0=document.querySelector(".hdr");if(!h0)return;
     if(h0!==hdr){hdr=h0;lc=null;}
     if(!lc){lc=document.createElement("canvas");lc.className="lg-lens";lc.setAttribute("aria-hidden","true");hdr.appendChild(lc);lx=lc.getContext("2d");im=null;}
